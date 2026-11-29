@@ -131,3 +131,17 @@ def test_bus_acepta_hoy_y_20_adultos(fake_search):
 
     assert result.exit_code == 0
     assert fake_search["search"][0][2:] == (TODAY.strftime("%d/%m/%Y"), 20)
+
+
+def test_stations_con_datos_raros_es_error_por_stderr_sin_traza(monkeypatch):
+    from types import SimpleNamespace
+
+    from alsa import core
+
+    response = SimpleNamespace(status_code=200, text='[{"id": 1, "name": null}]')
+    monkeypatch.setattr(core.curl_requests, "Session", lambda: SimpleNamespace(impersonate="", post=lambda *a, **k: response))
+    result = _run("stations", "Oviedo")
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "no se pudo leer" in json.loads(result.stderr)["error"]["message"]

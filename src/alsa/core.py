@@ -315,11 +315,7 @@ def _norm(text: str) -> str:
 
 
 def _fetch_station_list() -> list[dict]:
-    """Descarga la lista completa de paradas de alsa.es, tal cual la devuelve la web.
-
-    Es una sola petición, sin reintentos. Un bloqueo, un timeout o una conexión caída
-    dan el mismo error que en la búsqueda, nunca una lista vacía.
-    """
+    """Lista de paradas de alsa.es en una petición. Un fallo da el error de la búsqueda, nunca una lista vacía."""
     session = curl_requests.Session()
     session.impersonate = "chrome"
     try:
@@ -338,7 +334,19 @@ def _fetch_station_list() -> list[dict]:
         raise AlsaParseError("la lista de estaciones no se pudo leer") from None
     if not isinstance(stations, list):
         raise AlsaParseError("la lista de estaciones no se pudo leer")
-    return stations
+    valid = [st for st in stations if _is_station(st)]
+    if stations and not valid:
+        raise AlsaParseError("la lista de estaciones no se pudo leer")
+    return valid
+
+
+def _is_station(st: object) -> bool:
+    """Una parada con ID y nombre; las que llegan sin ellos se saltan."""
+    if not isinstance(st, dict):
+        return False
+    sid, name = st.get("id"), st.get("name")
+    has_id = (isinstance(sid, int) and not isinstance(sid, bool)) or (isinstance(sid, str) and sid != "")
+    return has_id and isinstance(name, str) and name != ""
 
 
 def get_stations(query: str = "") -> list[dict]:
@@ -373,7 +381,6 @@ def get_all_stations() -> list[dict]:
             "icon": st.get("icon", ""),
         }
         for st in _fetch_station_list()
-        if st.get("id") and st.get("name")
     ]
 
 
@@ -390,23 +397,23 @@ def get_station_id(name: str) -> str:
     # 1: match exacto (ignorando acentos y mayúsculas)
     for st in all_stations:
         if _norm(st.get("name", "")) == name_norm:
-            return st["id"]
+            return str(st["id"])
 
     # 2: agrupación "(Todas las paradas)" que contenga el nombre
     for st in all_stations:
         st_name = _norm(st.get("name", ""))
         if "todas las paradas" in st_name and name_norm in st_name:
-            return st["id"]
+            return str(st["id"])
 
     # 3: el nombre EMPIEZA por la búsqueda
     for st in all_stations:
         if _norm(st.get("name", "")).startswith(name_norm):
-            return st["id"]
+            return str(st["id"])
 
     # 4: el nombre CONTIENE la búsqueda
     for st in all_stations:
         if name_norm in _norm(st.get("name", "")):
-            return st["id"]
+            return str(st["id"])
 
     raise AlsaStationError(
         f"No se encontró ninguna estación que encaje con {name!r}. "

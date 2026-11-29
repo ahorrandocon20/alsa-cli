@@ -525,7 +525,9 @@ class ResultsScreen(Screen):
         if priced:
             summary.append("  ·  desde ")
             summary.append(fmt.price(min(j.cheapest_price for j in priced)), "bold #4ade80")
-        elif not available:
+        elif available:
+            summary.append("  ·  sin precio en la lista: Enter carga sus tarifas", "#fbbf24")
+        else:
             summary.append("  ·  sin plazas: prueba otro día", "bold #fbbf24")
         summary.append(f"  ·  por {SORTS[self.sort_index][0]}", "dim")
         self.query_one("#summary", Static).update(summary)
@@ -631,7 +633,7 @@ class ResultsScreen(Screen):
             text.append("Alsa no tiene plazas en este autobús. Elige otro o prueba otro día con a / s.", "dim")
         elif not j.fares:
             text.append("Sin precio: ", "bold #fbbf24")
-            text.append("Alsa no lo muestra en la lista. Enter para mirarlo en alsa.es", "dim")
+            text.append("Alsa no lo muestra en la lista. Enter para cargar sus tarifas y pagar", "dim")
         else:
             text.append("Desde ", "dim")
             text.append(fmt.price(j.cheapest_price), "bold #4ade80")

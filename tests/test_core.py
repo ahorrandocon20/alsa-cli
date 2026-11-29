@@ -355,6 +355,34 @@ def test_lista_de_paradas_ilegible_es_error_de_lectura(fake_alsa, lookup):
         lookup()
 
 
+MIXED_STATIONS = json.dumps(
+    [{"id": 1, "name": None}, "Oviedo", {"name": "Oviedo"}, {"id": True, "name": "Oviedo"}, {"id": 186, "name": "Oviedo"}]
+)
+
+
+def test_paradas_mal_formadas_se_saltan(fake_alsa):
+    fake_alsa(GetOriginsResourceCommand=MIXED_STATIONS)
+    assert [s["id"] for s in get_stations("oviedo")] == [186]
+    assert [s["id"] for s in get_all_stations()] == ["186"]
+
+
+def test_station_id_es_siempre_texto(fake_alsa):
+    fake_alsa(GetOriginsResourceCommand=MIXED_STATIONS)
+    assert get_station_id("Oviedo") == "186"
+
+
+@pytest.mark.parametrize("lookup", [lambda: get_stations("oviedo"), get_all_stations, lambda: get_station_id("Oviedo")])
+def test_lista_sin_ninguna_parada_valida_es_error_de_lectura(fake_alsa, lookup):
+    fake_alsa(GetOriginsResourceCommand=json.dumps([{"id": 1, "name": None}, [186, "Oviedo"]]))
+    with pytest.raises(AlsaParseError):
+        lookup()
+
+
+def test_lista_de_paradas_vacia_no_es_un_error(fake_alsa):
+    fake_alsa(GetOriginsResourceCommand="[]")
+    assert get_stations("oviedo") == []
+
+
 def test_timeout_al_buscar_paradas_es_un_timeout_sin_reintento(monkeypatch):
     calls = []
 

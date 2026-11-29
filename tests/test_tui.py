@@ -346,6 +346,18 @@ async def test_bus_sin_precio_no_muestra_infinito_ni_es_el_mas_barato(fake_alsa,
         assert "inf" not in str(results.query_one("#detail-text").render())
 
 
+async def test_todos_sin_precio_lo_dicen_y_enter_carga_las_tarifas(fake_alsa, monkeypatch):
+    unpriced = [Journey(**{**j.__dict__, "fares": []}) for j in JOURNEYS[:2]]
+    monkeypatch.setattr(screens, "search_bus", lambda *a: (unpriced, [], "https://alsa.test"))
+    app = app_module.AlsaApp()
+    async with app.run_test(size=(110, 40)) as pilot:
+        app.push_screen(ResultsScreen(_req()))
+        await _wait_for(pilot, lambda: isinstance(app.screen, ResultsScreen) and app.screen.phase == "list")
+        results = app.screen
+        assert "sin precio en la lista" in str(results.query_one("#summary").render())
+        assert "Enter para cargar sus tarifas" in str(results.query_one("#detail-text").render())
+
+
 def test_enlace_de_resultados_lanza_la_busqueda_sin_token():
     from alsa.core import results_url
 
