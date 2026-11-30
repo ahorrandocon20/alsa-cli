@@ -1,20 +1,6 @@
-"""Seguimiento en directo: por dónde va un autobús de Alsa y cuánto retraso lleva.
+"""Seguimiento en directo con «Localiza tu bus» de alsa.es; el flujo está en el README.
 
-Flujo (el mismo que la página «Localiza tu bus» de alsa.es, sin cuenta):
-
-1. GET a `/a-bordo/localiza-tu-bus` → cookies de Imperva y la URL de la acción
-   `trackingBusTrayectoAction`, que ya lleva el token CSRF `p_auth`.
-2. POST de esa acción con origen y destino → la página trae en `jsonTrackingBus` los
-   buses de hoy en esa ruta (servicio y expedición de cada tramo) y la URL de
-   `AjaxGetBusServiceTracking`.
-3. POST a `AjaxGetBusServiceTracking` con servicio, expedición, fecha y paradas del
-   tramo → posición GPS del autobús y todas las paradas de su recorrido completo, con
-   horario. Vacío si ese autobús no tiene el servicio de seguimiento.
-
-Alsa deja sin rellenar la hora estimada y las paradas visitadas (`estimada` y `visitada`
-llegan a "0"), así que el retraso se estima aquí: se proyecta el GPS sobre la línea recta
-entre paradas y se compara con la hora a la que el horario dice que pasaría por ese punto.
-Es una aproximación: las carreteras no son rectas.
+Alsa no da el retraso: se estima proyectando el GPS sobre la recta entre paradas.
 """
 
 from __future__ import annotations
@@ -71,11 +57,17 @@ def _parse_legs(page: str) -> list[TrackedLeg]:
     """Lee `jsonTrackingBus` de la página de resultados: un TrackedLeg por tramo."""
     match = re.search(r"params\[\"jsonTrackingBus\"\] = '(.*?)';\s*\n", page)
     if not match:
-        return []
+        # Sin autobuses en la ruta, Alsa devuelve otra vez el formulario de búsqueda.
+        if _find_param(page, "byJourney"):
+            return []
+        raise AlsaParseError("no se encontró la lista de autobuses en «Localiza tu bus»")
     try:
-        trips = json.loads(match.group(1)).get("navegaliaList") or []
+        listing = json.loads(match.group(1).replace("\\'", "'"))  # es un literal JS entre comillas simples
     except json.JSONDecodeError as e:
         raise AlsaParseError(f"JSON inválido en jsonTrackingBus: {e}") from e
+    if not isinstance(listing, dict):
+        raise AlsaParseError("jsonTrackingBus no es un objeto")
+    trips = listing.get("navegaliaList") or []
 
     legs: list[TrackedLeg] = []
     for trip_index, trip in enumerate(trips):
@@ -187,18 +179,7 @@ def track_route(
     *,
     selected_leg: TrackedLeg | None = None,
 ) -> tuple[list[BusTracking], list[dict]]:
-    """Buses de hoy entre dos paradas y, para los que están en ruta, dónde van.
-
-    Args:
-        origin_id, destination_id: IDs de parada o de ciudad («Todas las paradas»), los mismos de la búsqueda.
-        departure: `HH:MM`; si se da, solo se consulta ese autobús (todos sus tramos).
-        origin_stop_id: parada concreta de salida, para distinguir dos buses a la misma hora.
-        selected_leg: tramo ya elegido en la TUI, identificado por expedición, fecha y paradas.
-        now: hora de referencia para estimar el retraso; por defecto, ahora en Madrid.
-
-    Returns:
-        Tupla de (un BusTracking por tramo, lista de reintentos).
-    """
+    """Un BusTracking por tramo de hoy entre dos paradas, y los reintentos hechos."""
     now = now or datetime.now(MADRID_TZ)
     retries: list[dict] = []
     session = curl_requests.Session()
@@ -213,6 +194,8 @@ def track_route(
     results = _request_with_retries(session, "POST", action_url, "tracking search", retries, data=data).text
     legs = _parse_legs(results)
     tracking_url = _find_param(results, "getBusServiceTrackingURL")
+    if legs and not tracking_url:
+        raise AlsaParseError("no se encontró la consulta de posición en «Localiza tu bus»")
 
     if selected_leg is not None:
         matches = [leg for leg in legs if leg.identity == selected_leg.identity]
@@ -234,7 +217,7 @@ def track_route(
     answers: dict[tuple[str, str, str], list] = {}
     tracked: list[BusTracking] = []
     for leg in legs:
-        if id(leg) not in wanted or not tracking_url:
+        if id(leg) not in wanted:
             tracked.append(BusTracking(leg=leg, checked=False))
             continue
         if not all(leg.identity):
@@ -265,10 +248,7 @@ def track_route(
 
 @dataclass(frozen=True)
 class _Fix:
-    """Dónde cae el GPS sobre la ruta.
-
-    `position` cuenta paradas: 7.4 es el 40 % del camino entre la parada 7 y la 8.
-    """
+    """Dónde cae el GPS sobre la ruta; `position` 7.4 es el 40 % entre la parada 7 y la 8."""
 
     position: float
     at_stop: bool
@@ -292,11 +272,8 @@ def _distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 
 
 def _locate(vehicle: Vehicle, now: datetime) -> _Fix | None:
-    """Parada o tramo del recorrido que mejor encaja con el GPS y con la hora.
-
-    Cada candidato puntúa su distancia al GPS más 0,1 km por minuto de diferencia con el
-    horario: así, en una ruta que vuelve sobre sí misma, gana el paso que toca a esta hora.
-    """
+    """Parada o tramo que mejor encaja: distancia al GPS más 0,1 km por minuto de desfase con el
+    horario, para que en una ruta que vuelve sobre sí misma gane el paso que toca a esta hora."""
     if vehicle.latitude is None or vehicle.longitude is None:
         return None
     lat0 = vehicle.latitude
@@ -353,7 +330,7 @@ def estimate(leg: TrackedLeg, vehicle: Vehicle | None, now: datetime) -> BusTrac
 
     if fix.position == 0 and now < stops[0].departure:
         status, delay = "waiting", 0
-    elif fix.position < origin or (fix.position == origin and now < stops[origin].departure + timedelta(minutes=max(delay, 0))):
+    elif fix.position <= origin:  # parado en tu parada, aunque salga tarde, aún no ha salido
         status = "approaching"
     elif fix.position < destination:
         status = "on_the_way"
@@ -390,5 +367,9 @@ def estimate(leg: TrackedLeg, vehicle: Vehicle | None, now: datetime) -> BusTrac
         progress=round(progress, 3),
         estimated_departure=None if status in ("on_the_way", "arrived") else stops[origin].departure + late,
         estimated_arrival=None if status == "arrived" else leg_end + late,
-        estimated_stops=[None if i <= fix.position and status != "waiting" else s.arrival + late for i, s in enumerate(stops)],
+        estimated_stops=[None if _passed(i, fix) and status != "waiting" else s.arrival + late for i, s in enumerate(stops)],
     )
+
+
+def _passed(index: int, fix: _Fix) -> bool:
+    return index <= fix.position and not (fix.at_stop and index == fix.position)

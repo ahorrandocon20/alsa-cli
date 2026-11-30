@@ -352,3 +352,38 @@ def test_enlace_de_resultados_lanza_la_busqueda_sin_token():
     url = results_url("90155", "90186", "27/11/2026", 2)
     assert "SearchJourneysAction" in url and "p_auth" not in url
     assert "departureDate=27%2F11%2F2026" in url and "passengerType-1=2" in url
+
+
+async def test_flechas_recorren_los_botones_de_los_modales(fake_alsa):
+    app = app_module.AlsaApp()
+    async with app.run_test(size=(110, 40)) as pilot:
+
+        def focused() -> str | None:
+            return app.focused.id if app.focused else None
+
+        app.push_screen(ResultsScreen(_req()))
+        await _wait_for(pilot, lambda: isinstance(app.screen, ResultsScreen) and app.screen.phase == "list")
+        app.screen.query_one("#buy").focus()
+        await pilot.press("right")
+        assert focused() == "new"
+        await pilot.press("right")
+        assert focused() == "new"  # en el último botón no se mueve
+        await pilot.press("left")
+        assert focused() == "buy"
+
+        await pilot.press("enter")
+        await _wait_for(pilot, lambda: isinstance(app.screen, BuyScreen) and bool(app.screen.packages))
+        app.screen.query_one("#go").focus()
+        await pilot.press("left")
+        assert focused() == "go"
+        await pilot.press("right", "right")
+        assert focused() == "cancel"
+        await pilot.press("left")
+        assert focused() == "web"
+
+        app.screen.query_one("#packages").focus()
+        await pilot.press("enter")
+        await _wait_for(pilot, lambda: isinstance(app.screen, PurchaseScreen))
+        app.screen.query_one("#back").focus()
+        await pilot.press("right", "right", "right")
+        assert focused() == "quit"

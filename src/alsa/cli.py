@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import sys
@@ -187,11 +188,7 @@ def _watch(
     now: datetime,
     trackings: list[BusTracking],
 ) -> None:
-    """Repinta la vista cada segundo con una cuenta atrás y vuelve a preguntar cada WATCH_SECONDS.
-
-    Un error al actualizar no corta: se queda lo último y se avisa abajo. Al salir con
-    ctrl+c, la última vista queda impresa en el terminal.
-    """
+    """Repinta cada segundo y pregunta cada WATCH_SECONDS; un fallo deja la última vista y avisa."""
     problem = ""
 
     def frame(remaining: int | None) -> Group:
@@ -206,20 +203,18 @@ def _watch(
             status.append(f"\nno se pudo actualizar: {problem}", "#fbbf24")
         return Group(status, view(now, trackings))
 
-    try:
-        with Live(frame(WATCH_SECONDS), console=console, screen=True, auto_refresh=False) as live:
-            while True:
-                for remaining in range(WATCH_SECONDS, 0, -1):
-                    live.update(frame(remaining), refresh=True)
-                    time.sleep(1)
-                live.update(frame(None), refresh=True)
-                try:
-                    now, trackings = fetch()
-                    problem = ""
-                except AlsaError as e:
-                    problem = str(e)
-    except KeyboardInterrupt:
-        pass
+    # ctrl+c es la forma de salir
+    with contextlib.suppress(KeyboardInterrupt), Live(frame(WATCH_SECONDS), console=console, screen=True, auto_refresh=False) as live:
+        while True:
+            for remaining in range(WATCH_SECONDS, 0, -1):
+                live.update(frame(remaining), refresh=True)
+                time.sleep(1)
+            live.update(frame(None), refresh=True)
+            try:
+                now, trackings = fetch()
+                problem = ""
+            except AlsaError as e:
+                problem = str(e)
     console.print(view(now, trackings))
 
 
