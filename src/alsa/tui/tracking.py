@@ -170,7 +170,7 @@ def stops_grid(t: BusTracking, fold: bool = False) -> Table:
     passed = {
         i
         for i in rows
-        if t.located and t.status != "waiting" and t.position is not None and i <= t.position and not (t.at_stop and i == t.position)
+        if t.located and t.status != "waiting" and t.position is not None and i <= t.position and not (t.at_stop and i == t.position and t.status != "arrived")
     }
     upcoming = t.next_stop if t.located and t.next_stop is not None else t.origin_stop
     keep = {t.origin_stop, t.destination_stop, upcoming, upcoming + 1, max(passed, default=t.origin_stop)}

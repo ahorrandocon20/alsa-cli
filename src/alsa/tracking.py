@@ -194,8 +194,6 @@ def track_route(
     results = _request_with_retries(session, "POST", action_url, "tracking search", retries, data=data).text
     legs = _parse_legs(results)
     tracking_url = _find_param(results, "getBusServiceTrackingURL")
-    if legs and not tracking_url:
-        raise AlsaParseError("no se encontró la consulta de posición en «Localiza tu bus»")
 
     if selected_leg is not None:
         matches = [leg for leg in legs if leg.identity == selected_leg.identity]
@@ -213,6 +211,8 @@ def track_route(
         wanted = {id(leg) for leg in legs if leg.trip in trips}
     else:
         wanted = {id(leg) for leg in legs if leg.departure - CHECK_BEFORE <= now <= leg.arrival + CHECK_AFTER}
+    if wanted and not tracking_url:
+        raise AlsaParseError("no se encontró la consulta de posición en «Localiza tu bus»")
 
     answers: dict[tuple[str, str, str], list] = {}
     tracked: list[BusTracking] = []
@@ -367,9 +367,10 @@ def estimate(leg: TrackedLeg, vehicle: Vehicle | None, now: datetime) -> BusTrac
         progress=round(progress, 3),
         estimated_departure=None if status in ("on_the_way", "arrived") else stops[origin].departure + late,
         estimated_arrival=None if status == "arrived" else leg_end + late,
-        estimated_stops=[None if _passed(i, fix) and status != "waiting" else s.arrival + late for i, s in enumerate(stops)],
+        estimated_stops=[None if _passed(i, fix, status) and status != "waiting" else s.arrival + late for i, s in enumerate(stops)],
     )
 
 
-def _passed(index: int, fix: _Fix) -> bool:
-    return index <= fix.position and not (fix.at_stop and index == fix.position)
+def _passed(index: int, fix: _Fix, status: str) -> bool:
+    # la parada donde está parado aún no cuenta como pasada, salvo si ya llegó
+    return index <= fix.position and not (fix.at_stop and index == fix.position and status != "arrived")

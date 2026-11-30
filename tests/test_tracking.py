@@ -864,7 +864,7 @@ def test_pagina_de_resultados_cambiada_es_error_de_lectura(monkeypatch):
     listing = json.dumps({"navegaliaList": TRIPS})
     _results_page(monkeypatch, f"""<script>params["jsonTrackingBus"] = '{listing}';\n</script>""")
     with pytest.raises(AlsaParseError, match="consulta de posición"):
-        track_route("90155", "90186", "10:00", now=_at("10:53"))
+        track_route("90155", "90186", "06:15", now=_at("10:53"))
 
 
 def test_parada_con_apostrofo_escapado_se_lee(monkeypatch):
@@ -937,3 +937,21 @@ async def test_l_usa_el_dia_de_madrid_y_no_el_del_ordenador(monkeypatch):
         app.push_screen(ResultsScreen(_req(day=date(2026, 11, 26))))
         await _wait(pilot, lambda: isinstance(app.screen, ResultsScreen) and app.screen.phase == "list")
         assert app.screen.check_action("track", ()) is True
+
+
+def test_bus_llegado_y_parado_en_tu_destino_la_da_por_pasada():
+    leg = _leg(destination_id="139", arr="10:45", destination="LEON")
+    t = estimate(leg, _parse_vehicle(_route("42.59063", "-5.57722")), _at("10:55"))
+
+    assert t.status == "arrived" and t.at_stop
+    data = t.to_dict()
+    assert data["stops"][3]["passed"] is True and data["stops"][3]["estimated_arrival"] is None
+
+
+def test_sin_url_de_posicion_lista_igual_los_que_no_hay_que_consultar(monkeypatch):
+    listing = json.dumps({"navegaliaList": TRIPS})
+    _results_page(monkeypatch, f"""<script>params["jsonTrackingBus"] = '{listing}';\n</script>""")
+
+    buses, _ = track_route("90155", "90186", now=_at("01:00"))  # todos salen dentro de más de 3 horas
+
+    assert [b.status for b in buses] == ["not_checked"] * 4

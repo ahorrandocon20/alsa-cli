@@ -242,7 +242,7 @@ class BusTracking:
                     "passed": self.located
                     and self.position is not None
                     and i <= self.position
-                    and not (self.at_stop and i == self.position)
+                    and not (self.at_stop and i == self.position and self.status != "arrived")
                     and self.status != "waiting",
                     "in_trip": self.origin_stop is not None
                     and self.destination_stop is not None

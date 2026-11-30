@@ -799,7 +799,7 @@ HELP = {
         ("↑ ↓", "recorre los autobuses de hoy"),
         ("Enter", "ruta y paradas del autobús"),
         ("r", "actualiza ahora"),
-        ("m", "abre su posición en el mapa"),
+        ("m", "en el detalle, abre el mapa"),
         ("esc", "vuelve"),
     ],
 }
