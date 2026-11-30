@@ -180,7 +180,7 @@ come back without tracking, exactly as on alsa.es.
    turns the time filter off and on (if you set a time); `p` hides sold-out buses, if any (they're greyed
    out and can't be bought); `l` shows where today's bus is (the detail says when it's on the road): the
    road with the bus, its delay and your stops, refreshed every minute, with `m` to open it on a map.
-   Anywhere, `?` shows the help and `ctrl+q` quits.
+   Anywhere, `?` shows the help, ← → move between the buttons of a row or dialog, and `ctrl+q` quits.
 4. Enter on a bus shows its real fares on alsa.es (Básica, Flexible, Superflexible) with their price.
 5. When you pick a fare, the TUI opens Chrome with its own profile (`~/.cache/alsa-cli/chrome`), runs the
    search, picks that bus and that fare and leaves the page at the passenger details step: you fill them

@@ -264,13 +264,8 @@ STRIP_PALETTE = {
 def route_strip(
     width: int, progress: float | None, stops: list[float] | None = None, frame: int = 0, approaching: bool = False
 ) -> Text:
-    """Carretera de tu salida (izquierda) a tu llegada (derecha) con el autocar en `progress`.
-
-    `stops` son las paradas intermedias como fracción del trayecto (0 a 1) y `progress=None`
-    dibuja la carretera sin autocar. Con `approaching`, el autocar aún no ha llegado a tu
-    parada: espera a su izquierda, en un tramo de carretera previo. `frame` anima la línea
-    discontinua.
-    """
+    """Carretera de tu salida a tu llegada con el autocar en `progress` (None: sin autocar).
+    `stops` va de 0 a 1; con `approaching` el autocar espera antes de tu parada."""
     width = max(width, 2 * MINI_BUS_WIDTH + 4)
     ground = STRIP_HEIGHT - 2
     grid = [["." for _ in range(width)] for _ in range(STRIP_HEIGHT)]

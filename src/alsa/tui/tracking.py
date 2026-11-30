@@ -25,7 +25,7 @@ from alsa.models import BusTracking, Journey, TrackedLeg, map_url
 from alsa.tracking import track_route
 from alsa.tui import fmt
 from alsa.tui.art import MINI_BUS_WIDTH, STRIP_HEIGHT, route_strip
-from alsa.tui.widgets import BusScene
+from alsa.tui.widgets import BusScene, ButtonColumn, ButtonRow
 
 if TYPE_CHECKING:
     from alsa.tui.screens import SearchRequest
@@ -83,9 +83,11 @@ def headline(t: BusTracking) -> Text:
         text.append("sale dentro de más de 3 horas o ya llegó", "dim")
         return text
     if t.status == "unmatched_route":
-        return Text("No se ha podido identificar el recorrido de este autobús.", "bold #fbbf24")
+        text.append("Recorrido sin identificar: ", "bold #fbbf24")
+        text.append("con lo que devuelve Alsa no se sabe qué recorrido es el de tu tramo.", "dim")
+        return text
     if t.status == "no_tracking" or v is None:
-        text.append("Sin seguimiento: ", "bold #fbbf24")
+        text.append("Sin seguimiento: ", "bold")
         text.append(NO_TRACKING, "dim")
         return text
     if t.status == "no_position":
@@ -110,17 +112,19 @@ def headline(t: BusTracking) -> Text:
         text.append(f"Ya ha llegado a {fmt.place(leg.destination_name)}", "bold #4ade80")
         return text
 
-    if t.status == "approaching":
-        text.append(f"Va hacia {fmt.place(leg.origin_name)}", "bold")
+    if leaving(t):
+        text.append(f"Saliendo de {fmt.place(leg.origin_name)}", "bold #40c8ec")
+    elif t.status == "approaching":
+        text.append(f"Va hacia {fmt.place(leg.origin_name)}", "bold #40c8ec")
         if t.estimated_departure is not None:
             text.append(f": pasa ≈ {_hm(t.estimated_departure)}")
     else:
-        text.append("En camino", "bold")
+        text.append("En camino", "bold #40c8ec")
     text.append("  ·  ")
     text.append(("≈ " if t.approximate else "") + fmt.delay(late), fmt.delay_style(late))
     if t.next_stop is not None:
         upcoming = stops[t.next_stop]
-        if t.at_stop:
+        if t.at_stop and not leaving(t):
             text.append(f"  ·  parado en {fmt.place(upcoming.town)}", "dim")
         elif t.next_stop == t.origin_stop:  # «Va hacia» ya nombra tu parada
             if t.distance_to_next_km is not None:
@@ -152,11 +156,8 @@ def whereabouts(t: BusTracking) -> Text | None:
 
 
 def stops_grid(t: BusTracking, fold: bool = False) -> Table:
-    """Tus paradas, de la salida a la llegada: ✓ ya pasó, › la siguiente, · por llegar.
-
-    Con `fold`, si son muchas, se ven tu salida, la última pasada, las dos siguientes y tu
-    llegada; las demás se resumen en «… N paradas» para que la lista quepa en pantalla.
-    """
+    """Tus paradas: ✓ ya pasó, › la siguiente, · por llegar. Con `fold`, las del medio se
+    resumen en «… N paradas» para que quepa en pantalla."""
     grid = Table.grid(padding=(0, 2), expand=fold)
     grid.add_column(width=1, no_wrap=True)
     grid.add_column(min_width=5, no_wrap=True)
@@ -171,7 +172,7 @@ def stops_grid(t: BusTracking, fold: bool = False) -> Table:
     passed = {
         i
         for i in rows
-        if t.located and t.status != "waiting" and t.position is not None and i <= t.position and not (t.at_stop and i == t.position)
+        if t.located and t.status != "waiting" and t.position is not None and i <= t.position and not (t.at_stop and i == t.position and t.status != "arrived")
     }
     upcoming = t.next_stop if t.located and t.next_stop is not None else t.origin_stop
     keep = {t.origin_stop, t.destination_stop, upcoming, upcoming + 1, max(passed, default=t.origin_stop)}
@@ -321,6 +322,8 @@ class TrackingScreen(ModalScreen[None]):
         Binding("escape", "close", "volver"),
         Binding("r", "refresh", "actualizar"),
         Binding("m", "open_map", "ver en el mapa"),
+        Binding("question_mark", "app.help", "ayuda", key_display="?"),
+        Binding("f1", "app.help", show=False),
     ]
     VERTICAL_BREAKPOINTS: ClassVar[list[tuple[int, str]]] = [(0, "-short"), (32, "-tall")]
 
@@ -348,7 +351,7 @@ class TrackingScreen(ModalScreen[None]):
             yield Static(id="tracking-headline", classes="dialog-text")
             yield Static(id="tracking-stops", classes="dialog-text")
             yield Static(id="tracking-note", classes="dialog-text")
-            with Horizontal(classes="dialog-buttons"):
+            with ButtonRow(classes="dialog-buttons"):
                 yield Button("Volver", id="back", variant="primary", compact=True)
                 yield Button("Actualizar", id="refresh", compact=True, classes="link")
                 yield Button("Ver en el mapa", id="map", compact=True, classes="link")
@@ -486,19 +489,26 @@ class TrackingScreen(ModalScreen[None]):
 
 STATUS_LABELS = {
     "on_the_way": ("en camino", "bold #40c8ec"),
-    "approaching": ("viene hacia tu parada", "#40c8ec"),
-    "waiting": ("aún no ha salido", ""),
-    "arrived": ("ya ha llegado", "dim"),
-    "no_tracking": ("sin seguimiento", "dim"),
+    "approaching": ("viene hacia tu parada", "bold #40c8ec"),
+    "waiting": ("aún no ha salido", "bold"),
+    "arrived": ("ya ha llegado", "#4ade80"),
+    "no_tracking": ("sin seguimiento", "italic dim"),
     "unmatched_route": ("recorrido sin identificar", "#fbbf24"),
-    "no_position": ("sin posición ahora", "dim"),
+    "no_position": ("sin posición ahora", "#fbbf24"),
     "off_route": ("posición dudosa", "#fbbf24"),
 }
 
 
+def leaving(t: BusTracking) -> bool:
+    # En tu parada pasada su hora: el GPS no distingue si aún espera o acaba de arrancar.
+    return t.status == "approaching" and t.at_stop and t.next_stop == t.origin_stop and (t.delay_minutes or 0) > 0
+
+
 def status_label(t: BusTracking, now: datetime) -> Text:
+    if leaving(t):
+        return Text("saliendo de tu parada", "bold #40c8ec")
     if t.status == "not_checked":
-        return Text("sale más tarde", "dim") if t.leg.departure > now else Text("ya ha llegado", "dim")
+        return Text("sale más tarde", "dim") if t.leg.departure > now else Text("ya habrá llegado", "dim")
     label, style = STATUS_LABELS.get(t.status, (t.status, ""))
     return Text(label, style)
 
@@ -524,6 +534,7 @@ class LiveRouteScreen(Screen):
         self.phase = "loading"
         self._started = 0.0
         self._compact: bool | None = None
+        self._refresh_error = ""
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="route-bar"):
@@ -540,7 +551,7 @@ class LiveRouteScreen(Screen):
                 yield DataTable(id="table", cursor_type="row", zebra_stripes=True)
                 with Horizontal(id="detail"):
                     yield Static(id="detail-text")
-                    with Vertical(id="detail-actions"):
+                    with ButtonColumn(id="detail-actions"):
                         yield Button("Ver la ruta", id="open", variant="primary", compact=True)
                         yield Button("Nueva búsqueda", id="new", compact=True, classes="link")
         yield Footer(compact=True)
@@ -580,10 +591,16 @@ class LiveRouteScreen(Screen):
         if event.state == WorkerState.SUCCESS:
             keep = self._current()
             self.trackings, self.checked_at = event.worker.result
+            self._refresh_error = ""
             self._show(keep)
-        elif event.state == WorkerState.ERROR and self.phase != "list":
+        elif event.state == WorkerState.ERROR:
             error = event.worker.error
             message = str(error) if isinstance(error, AlsaError) else f"Error inesperado: {error}"
+            if self.phase == "list":  # se queda la última lectura y se avisa en el resumen
+                self._refresh_error = message
+                self._render_summary()
+                self.notify(message, title="No se pudo actualizar", severity="warning")
+                return
             self._show_message("No se pudo consultar «Localiza tu bus»", message, "r para reintentar  ·  esc para cambiar la ruta", error=True)
 
     def _tick_loading(self) -> None:
@@ -627,14 +644,20 @@ class LiveRouteScreen(Screen):
         self.refresh_bindings()
 
     def _render_summary(self) -> None:
-        moving = sum(t.status in ("on_the_way", "approaching", "waiting") for t in self.trackings)
+        moving = sum(t.status in ("on_the_way", "approaching") for t in self.trackings)
+        waiting = sum(t.status == "waiting" for t in self.trackings)
         count = len(self.trackings)
         summary = Text(f"{count} autobús hoy" if count == 1 else f"{count} autobuses hoy", style="bold")
         if moving:
             summary.append(f"  ·  {moving} en ruta ahora", "bold #40c8ec")
+        elif waiting:
+            summary.append(f"  ·  {waiting} esperando para salir", "bold #40c8ec")
         else:
             summary.append("  ·  ninguno da su posición ahora mismo", "#fbbf24")
-        if self.checked_at is not None:
+        if self._refresh_error:
+            last = f", última consulta a las {self.checked_at:%H:%M}" if self.checked_at is not None else ""
+            summary.append(f"  ·  no se pudo actualizar{last}", "bold #fbbf24")
+        elif self.checked_at is not None:
             summary.append(f"  ·  consultado a las {self.checked_at:%H:%M}, se actualiza cada minuto", "dim")
         self.query_one("#summary", Static).update(summary)
 

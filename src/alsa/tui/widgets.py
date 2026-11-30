@@ -12,7 +12,7 @@ from rich.style import Style
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
-from textual.containers import Vertical
+from textual.containers import Horizontal, Vertical
 from textual.events import Click, DescendantBlur
 from textual.message import Message
 from textual.reactive import reactive
@@ -261,10 +261,38 @@ ARROW_FOCUS: list[BindingType] = [
 
 def focus_in_row(widget: Widget, step: int) -> None:
     """Pasa el foco al control vecino de la misma fila; en los extremos no se mueve."""
-    row = [w for w in widget.parent.children if w.focusable] if widget.parent else []
+    row = [w for w in widget.parent.children if w.focusable and w.display] if widget.parent else []
     i = row.index(widget) + step if widget in row else -1
     if 0 <= i < len(row):
         row[i].focus()
+
+
+def _focus_child(container: Widget, step: int) -> None:
+    focused = container.screen.focused
+    if focused is not None and focused.parent is container:
+        focus_in_row(focused, step)
+
+
+class ButtonRow(Horizontal):
+    """Fila de botones que se recorre con ← y →."""
+
+    BINDINGS: ClassVar[list[BindingType]] = ARROW_FOCUS
+
+    def action_row_focus(self, step: int) -> None:
+        _focus_child(self, step)
+
+
+class ButtonColumn(Vertical):
+    """Columna de botones que se recorre con ↑ ↓ y también con ← →, como una fila."""
+
+    BINDINGS: ClassVar[list[BindingType]] = [
+        *ARROW_FOCUS,
+        Binding("up", "row_focus(-1)", show=False),
+        Binding("down", "row_focus(1)", show=False),
+    ]
+
+    def action_row_focus(self, step: int) -> None:
+        _focus_child(self, step)
 
 
 class Chip(Button):

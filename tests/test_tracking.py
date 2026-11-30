@@ -715,7 +715,7 @@ async def test_desde_busqueda_fija_el_tramo_y_descarta_un_recorrido_incompatible
         await pilot.press("r")
         await _wait(pilot, lambda: screen.tracking.status == "unmatched_route")
         assert not screen.query_one("#map").display
-        assert "No se ha podido identificar el recorrido" in str(screen.query_one("#tracking-headline").render())
+        assert "Recorrido sin identificar" in str(screen.query_one("#tracking-headline").render())
         assert [c[tracking.TRACKING_NS + "service"] for c in _service_calls(sessions[-1])] == ["A"]
 
         # Desde cero, dos viajes con la misma salida y llegada no identifican una expedición.
@@ -815,3 +815,156 @@ def test_tramo_corto_con_el_gps_a_30_km_sigue_siendo_dudoso():
 def test_posicion_normal_no_es_aproximada():
     t = estimate(_leg(), _parse_vehicle(_route()), _at("10:53"))
     assert not t.approximate and t.to_dict()["approximate"] is False
+
+
+# --- revisión de #10 (#17) -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("now", ["11:05:20", "11:05:40"])
+def test_parado_en_tu_parada_con_retraso_sigue_acercandose(now):
+    leg = _leg(origin_id="139", destination_id="186", dep="11:00", origin="LEON")
+    at = datetime.strptime(f"{TODAY} {now}", "%d/%m/%Y %H:%M:%S").replace(tzinfo=TZ)
+
+    t = estimate(leg, _parse_vehicle(_route("42.59063", "-5.57722")), at)
+
+    assert t.status == "approaching"  # el redondeo del retraso ya no lo hace saltar a «en camino»
+    assert t.estimated_departure is not None
+
+
+def test_json_no_da_por_pasada_la_parada_donde_esta_el_bus():
+    data = estimate(_leg(), _parse_vehicle(_route("42.59063", "-5.57722")), _at("10:55")).to_dict()
+
+    assert data["next_stop"]["town"] == "LEON" and data["next_stop"]["estimated_arrival"] is not None
+    assert [s["passed"] for s in data["stops"]] == [True, True, True, False, False, False]
+
+
+def _results_page(monkeypatch, text: str) -> None:
+    class Results(FakeTracking):
+        def post(self, url, **kwargs):
+            if "trackingBusTrayectoAction" in url:
+                return FakeResponse(text)
+            return super().post(url, **kwargs)
+
+    monkeypatch.setattr(tracking.curl_requests, "Session", lambda: Results({"18539": _route()}, TRIPS))
+
+
+def test_ruta_sin_autobuses_devuelve_el_formulario_y_no_es_error(monkeypatch):
+    _results_page(monkeypatch, f'<script>params["byJourney"] = "{ACTION}";</script>')
+
+    assert track_route("153", "1640", now=_at("10:53")) == ([], [])
+
+
+def test_pagina_de_resultados_cambiada_es_error_de_lectura(monkeypatch):
+    from alsa.exceptions import AlsaParseError
+
+    _results_page(monkeypatch, "<html>otra página</html>")
+    with pytest.raises(AlsaParseError, match="lista de autobuses"):
+        track_route("90155", "90186", now=_at("10:53"))
+
+    listing = json.dumps({"navegaliaList": TRIPS})
+    _results_page(monkeypatch, f"""<script>params["jsonTrackingBus"] = '{listing}';\n</script>""")
+    with pytest.raises(AlsaParseError, match="consulta de posición"):
+        track_route("90155", "90186", "06:15", now=_at("10:53"))
+
+
+def test_parada_con_apostrofo_escapado_se_lee(monkeypatch):
+    trip = _trip("06:15", "12:45", "155", "18539", "107", origin="L'HOSPITALET")
+    listing = json.dumps({"navegaliaList": [trip]}).replace("'", "\\'")
+    _results_page(monkeypatch, f"""<script>params["jsonTrackingBus"] = '{listing}';\n params["getBusServiceTrackingURL"] = "{SERVICE_URL}";</script>""")
+
+    buses, _ = track_route("90155", "90186", now=_at("10:53"))
+
+    assert buses[0].leg.origin_name == "L'HOSPITALET"
+
+
+async def test_localizar_avisa_si_falla_una_actualizacion(live_app, monkeypatch):
+    from alsa.exceptions import AlsaBlockedError
+    from alsa.tui import tracking as tui_tracking
+    from alsa.tui.tracking import LiveRouteScreen
+
+    app_class, _ = live_app
+    app = app_class()
+    async with app.run_test(size=(110, 40)) as pilot:
+        await _wait(pilot, lambda: app.stations is not None)
+        await pilot.press(*"mad", "enter", *"ovi", "enter", "ctrl+l")
+        await _wait(pilot, lambda: isinstance(app.screen, LiveRouteScreen) and app.screen.phase == "list")
+
+        def blocked(*args, **kwargs):
+            raise AlsaBlockedError()
+
+        monkeypatch.setattr(tui_tracking, "track_route", blocked)
+        await pilot.press("r")
+        summary = app.screen.query_one("#summary")
+        await _wait(pilot, lambda: "no se pudo actualizar" in str(summary.render()))
+        assert "última consulta a las 10:53" in str(summary.render())
+        assert "Actualizando" not in str(summary.render())
+        assert app.screen.query_one("#table").row_count == 3  # se queda la última lectura
+
+
+async def test_localizar_no_cuenta_en_ruta_los_que_esperan_para_salir(live_app, monkeypatch):
+    from alsa.tui import tracking as tui_tracking
+    from alsa.tui.tracking import LiveRouteScreen
+
+    waiting = estimate(_leg(), _parse_vehicle(_route("40.39515", "-3.67803")), _at("06:00"))
+    monkeypatch.setattr(tui_tracking, "track_route", lambda *a, **k: ([waiting], []))
+    app_class, _ = live_app
+    app = app_class()
+    async with app.run_test(size=(110, 40)) as pilot:
+        await _wait(pilot, lambda: app.stations is not None)
+        await pilot.press(*"mad", "enter", *"ovi", "enter", "ctrl+l")
+        await _wait(pilot, lambda: isinstance(app.screen, LiveRouteScreen) and app.screen.phase == "list")
+        summary = str(app.screen.query_one("#summary").render())
+        assert "1 esperando para salir" in summary and "en ruta" not in summary
+
+
+async def test_l_usa_el_dia_de_madrid_y_no_el_del_ordenador(monkeypatch):
+    from test_tui import JOURNEYS, STATIONS, _req
+
+    import alsa.tui.app as app_module
+    from alsa.tui import screens
+    from alsa.tui.screens import ResultsScreen
+
+    class MadridClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return _at("10:53").astimezone(tz)
+
+    monkeypatch.setattr(app_module, "get_all_stations", lambda: STATIONS)
+    monkeypatch.setattr(screens, "search_bus", lambda *a: (list(JOURNEYS), [], "https://alsa.test"))
+    monkeypatch.setattr(screens, "datetime", MadridClock)
+    app = app_module.AlsaApp()
+    async with app.run_test(size=(110, 40)) as pilot:
+        app.push_screen(ResultsScreen(_req(day=date(2026, 11, 26))))
+        await _wait(pilot, lambda: isinstance(app.screen, ResultsScreen) and app.screen.phase == "list")
+        assert app.screen.check_action("track", ()) is True
+
+
+def test_bus_llegado_y_parado_en_tu_destino_la_da_por_pasada():
+    leg = _leg(destination_id="139", arr="10:45", destination="LEON")
+    t = estimate(leg, _parse_vehicle(_route("42.59063", "-5.57722")), _at("10:55"))
+
+    assert t.status == "arrived" and t.at_stop
+    data = t.to_dict()
+    assert data["stops"][3]["passed"] is True and data["stops"][3]["estimated_arrival"] is None
+
+
+def test_sin_url_de_posicion_lista_igual_los_que_no_hay_que_consultar(monkeypatch):
+    listing = json.dumps({"navegaliaList": TRIPS})
+    _results_page(monkeypatch, f"""<script>params["jsonTrackingBus"] = '{listing}';\n</script>""")
+
+    buses, _ = track_route("90155", "90186", now=_at("01:00"))  # todos salen dentro de más de 3 horas
+
+    assert [b.status for b in buses] == ["not_checked"] * 4
+
+
+def test_en_tu_parada_pasada_su_hora_dice_saliendo_y_no_una_hora_vieja():
+    from alsa.tui.tracking import headline, status_label
+
+    leg = _leg(origin_id="139", destination_id="186", dep="11:00", origin="LEON")
+    late = estimate(leg, _parse_vehicle(_route("42.59063", "-5.57722")), _at("11:03"))
+    on_time = estimate(leg, _parse_vehicle(_route("42.59063", "-5.57722")), _at("10:55"))
+
+    assert str(headline(late)).startswith("Saliendo de Leon")
+    assert "pasa ≈" not in str(headline(late)) and "parado en" not in str(headline(late))
+    assert status_label(late, _at("11:03")).plain == "saliendo de tu parada"
+    assert str(headline(on_time)).startswith("Va hacia Leon: pasa ≈ 11:00")

@@ -41,6 +41,8 @@ from alsa.tui.stations import StationOption
 from alsa.tui.tracking import LiveRouteScreen, TrackingScreen, TrackTarget
 from alsa.tui.widgets import (
     BusScene,
+    ButtonColumn,
+    ButtonRow,
     Chip,
     MonthCalendar,
     StationField,
@@ -156,12 +158,12 @@ class SearchScreen(Screen):
                     yield Stepper("−", id="pax-minus")
                     yield Static(fmt.travellers(self.adults), id="pax-count")
                     yield Stepper("+", id="pax-plus")
-                with Horizontal(classes="row", id="submit-row"):
+                with ButtonRow(classes="row", id="submit-row"):
                     yield Label("", classes="field-label")
                     yield Button("Buscar autobuses", id="search", variant="primary", compact=True)
                     yield Button("Localizar autobús", id="locate", compact=True, classes="link", tooltip="Dónde van hoy los autobuses de esta ruta (ctrl+l)")
                     yield Static("", id="form-error")
-            with Center(id="links"), Horizontal(id="links-row"):
+            with Center(id="links"), ButtonRow(id="links-row"):
                 yield Button("Ayuda", id="help", compact=True, classes="link")
                 yield Button("Créditos", id="credits", compact=True, classes="link")
             yield Static("", id="stations-status")
@@ -347,7 +349,7 @@ class CalendarScreen(ModalScreen[date | None]):
                 "Flechas para moverte, RePág y AvPág para cambiar de mes, Enter para elegir.",
                 classes="dialog-hint",
             )
-            with Horizontal(classes="dialog-buttons"):
+            with ButtonRow(classes="dialog-buttons"):
                 yield Button("Elegir", id="pick", variant="primary", compact=True)
                 yield Button("Cancelar", id="cancel", compact=True, classes="link")
 
@@ -421,7 +423,7 @@ class ResultsScreen(Screen):
                 yield BusTable(id="table", cursor_type="row", zebra_stripes=True)
                 with Horizontal(id="detail"):
                     yield Static(id="detail-text")
-                    with Vertical(id="detail-actions"):
+                    with ButtonColumn(id="detail-actions"):
                         yield Button("Comprar en alsa.es", id="buy", variant="primary", compact=True)
                         yield Button("Nueva búsqueda", id="new", compact=True, classes="link")
         yield Footer(compact=True)
@@ -656,7 +658,7 @@ class ResultsScreen(Screen):
             text.append("Alsa no tiene plazas en este autobús. Elige otro o prueba otro día con a / s.", "dim")
         elif not j.fares:
             text.append("Sin precio: ", "bold #fbbf24")
-            text.append("Alsa no lo muestra en la lista. Enter para mirarlo en alsa.es", "dim")
+            text.append("Alsa no lo muestra en la lista. Enter para consultar sus tarifas en alsa.es", "dim")
         else:
             text.append("Desde ", "dim")
             text.append(fmt.price(j.cheapest_price), "bold #4ade80")
@@ -676,9 +678,9 @@ class ResultsScreen(Screen):
 
     def _trackable(self, j: Journey) -> bool:
         """Sale en las próximas 3 horas o va en ruta: su autocar puede estar ya de camino."""
-        if self.req.day != date.today():
-            return False
         now = datetime.now(MADRID_TZ)
+        if self.req.day != now.date():
+            return False
         return j.departure - CHECK_BEFORE <= now <= j.arrival + CHECK_AFTER
 
     # --- acciones -------------------------------------------------------------
@@ -687,7 +689,7 @@ class ResultsScreen(Screen):
         if action in ("buy", "sort"):
             return self.phase == "list"
         if action == "track":
-            return self.phase == "list" and self.req.day == date.today()
+            return self.phase == "list" and self.req.day == datetime.now(MADRID_TZ).date()
         if action == "toggle_sold_out":
             return self.phase != "loading" and any(not j.available for j in self.journeys)
         if action == "toggle_filter":
@@ -725,7 +727,7 @@ class ResultsScreen(Screen):
 
     def action_track(self) -> None:
         journey = self._current()
-        if journey is not None and self.req.day == date.today():
+        if journey is not None and self.req.day == datetime.now(MADRID_TZ).date():
             self.app.push_screen(TrackingScreen(TrackTarget.from_journey(journey, self.req)))
 
     def _purchase_closed(self, result: str | None) -> None:
@@ -779,7 +781,7 @@ HELP = {
         ("ctrl+x", "intercambia origen y destino"),
         ("ctrl+l", "localiza los autobuses de hoy"),
         ("esc", "cierra la lista de paradas"),
-        ("← →", "Hoy, Mañana u Otro día"),
+        ("← →", "recorre día, hora y botones"),
         ("Tab / Enter", "hora y viajeros (− +)"),
     ],
     "Resultados": [
@@ -792,6 +794,13 @@ HELP = {
         ("l", "dónde va el autobús (hoy)"),
         ("r", "vuelve a buscar"),
         ("esc", "vuelve a la búsqueda"),
+    ],
+    "Localizar autobús": [
+        ("↑ ↓", "recorre los autobuses de hoy"),
+        ("Enter", "ruta y paradas del autobús"),
+        ("r", "actualiza ahora"),
+        ("m", "en el detalle, abre el mapa"),
+        ("esc", "vuelve"),
     ],
 }
 
@@ -819,14 +828,14 @@ class HelpScreen(ModalScreen[None]):
         with Vertical(id="help-box", classes="dialog"):
             yield Label("Ayuda", classes="dialog-title")
             with Horizontal(id="help-cols"):
-                yield Static(_help_section("Formulario"), classes="help-col")
+                yield Static(Text("\n\n").join([_help_section("Formulario"), _help_section("Localizar autobús")]), classes="help-col")
                 yield Static(_help_section("Resultados"), classes="help-col")
             yield Static(
                 Text("Al comprar, Chrome se abre en alsa.es con el autobús y la tarifa elegidos; los datos y el pago se hacen allí.", "dim"),
                 id="help-note",
                 classes="dialog-text",
             )
-            with Horizontal(classes="dialog-buttons"):
+            with ButtonRow(classes="dialog-buttons"):
                 yield Button("Cerrar", id="close", variant="primary", compact=True)
 
     @on(Button.Pressed, "#close")
@@ -849,7 +858,7 @@ class CreditsScreen(ModalScreen[None]):
         with Vertical(id="credits-box", classes="dialog"):
             yield Label("Créditos", classes="dialog-title")
             yield Static(text, classes="dialog-text")
-            with Horizontal(classes="dialog-buttons"):
+            with ButtonRow(classes="dialog-buttons"):
                 yield Button("Cerrar", id="close", variant="primary", compact=True)
 
     @on(Button.Pressed, "#close")

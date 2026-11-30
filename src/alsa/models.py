@@ -239,7 +239,11 @@ class BusTracking:
                     "arrival": stop.arrival.isoformat(),
                     "departure": stop.departure.isoformat(),
                     "estimated_arrival": _iso(estimated[i]),
-                    "passed": self.located and self.position is not None and i <= self.position and self.status != "waiting",
+                    "passed": self.located
+                    and self.position is not None
+                    and i <= self.position
+                    and not (self.at_stop and i == self.position and self.status != "arrived")
+                    and self.status != "waiting",
                     "in_trip": self.origin_stop is not None
                     and self.destination_stop is not None
                     and self.origin_stop <= i <= self.destination_stop,

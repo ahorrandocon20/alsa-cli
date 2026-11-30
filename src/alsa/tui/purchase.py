@@ -11,7 +11,7 @@ from rich.text import Text
 from textual import on, work
 from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType
-from textual.containers import Horizontal, Vertical
+from textual.containers import Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, Label, OptionList, Static
 from textual.widgets.option_list import Option
@@ -22,7 +22,7 @@ from alsa.core import get_packages, results_url
 from alsa.exceptions import AlsaError
 from alsa.models import Journey, Package
 from alsa.tui import fmt
-from alsa.tui.widgets import BusScene
+from alsa.tui.widgets import BusScene, ButtonRow
 
 if TYPE_CHECKING:
     from alsa.tui.screens import SearchRequest
@@ -96,7 +96,7 @@ class BuyScreen(ModalScreen[GoToChrome | BuyOutcome | None]):
                 classes="dialog-text",
                 id="buy-note",
             )
-            with Horizontal(classes="dialog-buttons"):
+            with ButtonRow(classes="dialog-buttons"):
                 yield Button("Ir a pagar", id="go", variant="primary", compact=True)
                 yield Button("Solo abrir la lista en alsa.es", id="web", compact=True, classes="link")
                 yield Button("Cancelar", id="cancel", compact=True, classes="link")
@@ -291,7 +291,7 @@ class PurchaseScreen(ModalScreen[str | None]):
             yield Static(head, classes="dialog-text")
             yield Static(grid, classes="dialog-text")
             yield Static(Text("Alsa te envía el billete por email al terminar el pago.", "dim"), classes="dialog-text")
-            with Horizontal(classes="dialog-buttons"):
+            with ButtonRow(classes="dialog-buttons"):
                 yield Button("Volver a los resultados", id="back", variant="primary", compact=True)
                 yield Button("Nueva búsqueda", id="new", compact=True, classes="link")
                 yield Button("Salir", id="quit", compact=True, classes="link")
