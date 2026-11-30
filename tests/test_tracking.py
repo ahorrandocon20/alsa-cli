@@ -955,3 +955,16 @@ def test_sin_url_de_posicion_lista_igual_los_que_no_hay_que_consultar(monkeypatc
     buses, _ = track_route("90155", "90186", now=_at("01:00"))  # todos salen dentro de más de 3 horas
 
     assert [b.status for b in buses] == ["not_checked"] * 4
+
+
+def test_en_tu_parada_pasada_su_hora_dice_saliendo_y_no_una_hora_vieja():
+    from alsa.tui.tracking import headline, status_label
+
+    leg = _leg(origin_id="139", destination_id="186", dep="11:00", origin="LEON")
+    late = estimate(leg, _parse_vehicle(_route("42.59063", "-5.57722")), _at("11:03"))
+    on_time = estimate(leg, _parse_vehicle(_route("42.59063", "-5.57722")), _at("10:55"))
+
+    assert str(headline(late)).startswith("Saliendo de Leon")
+    assert "pasa ≈" not in str(headline(late)) and "parado en" not in str(headline(late))
+    assert status_label(late, _at("11:03")).plain == "saliendo de tu parada"
+    assert str(headline(on_time)).startswith("Va hacia Leon: pasa ≈ 11:00")

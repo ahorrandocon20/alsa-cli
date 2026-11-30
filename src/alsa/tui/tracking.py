@@ -112,7 +112,9 @@ def headline(t: BusTracking) -> Text:
         text.append(f"Ya ha llegado a {fmt.place(leg.destination_name)}", "bold #4ade80")
         return text
 
-    if t.status == "approaching":
+    if leaving(t):
+        text.append(f"Saliendo de {fmt.place(leg.origin_name)}", "bold #40c8ec")
+    elif t.status == "approaching":
         text.append(f"Va hacia {fmt.place(leg.origin_name)}", "bold #40c8ec")
         if t.estimated_departure is not None:
             text.append(f": pasa ≈ {_hm(t.estimated_departure)}")
@@ -122,7 +124,7 @@ def headline(t: BusTracking) -> Text:
     text.append(("≈ " if t.approximate else "") + fmt.delay(late), fmt.delay_style(late))
     if t.next_stop is not None:
         upcoming = stops[t.next_stop]
-        if t.at_stop:
+        if t.at_stop and not leaving(t):
             text.append(f"  ·  parado en {fmt.place(upcoming.town)}", "dim")
         elif t.next_stop == t.origin_stop:  # «Va hacia» ya nombra tu parada
             if t.distance_to_next_km is not None:
@@ -497,7 +499,14 @@ STATUS_LABELS = {
 }
 
 
+def leaving(t: BusTracking) -> bool:
+    # En tu parada pasada su hora: el GPS no distingue si aún espera o acaba de arrancar.
+    return t.status == "approaching" and t.at_stop and t.next_stop == t.origin_stop and (t.delay_minutes or 0) > 0
+
+
 def status_label(t: BusTracking, now: datetime) -> Text:
+    if leaving(t):
+        return Text("saliendo de tu parada", "bold #40c8ec")
     if t.status == "not_checked":
         return Text("sale más tarde", "dim") if t.leg.departure > now else Text("ya habrá llegado", "dim")
     label, style = STATUS_LABELS.get(t.status, (t.status, ""))
