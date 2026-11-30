@@ -552,7 +552,9 @@ class ResultsScreen(Screen):
         if priced:
             summary.append("  ·  desde ")
             summary.append(fmt.price(min(j.cheapest_price for j in priced)), "bold #4ade80")
-        elif not available:
+        elif available:
+            summary.append("  ·  sin precio en la lista: Enter consulta sus tarifas", "#fbbf24")
+        else:
             summary.append("  ·  sin plazas: prueba otro día", "bold #fbbf24")
         summary.append(f"  ·  por {SORTS[self.sort_index][0]}", "dim")
         self.query_one("#summary", Static).update(summary)
