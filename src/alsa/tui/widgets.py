@@ -283,9 +283,13 @@ class ButtonRow(Horizontal):
 
 
 class ButtonColumn(Vertical):
-    """Columna de botones que se recorre con ← y →, igual que una fila."""
+    """Columna de botones que se recorre con ↑ ↓ y también con ← →, como una fila."""
 
-    BINDINGS: ClassVar[list[BindingType]] = ARROW_FOCUS
+    BINDINGS: ClassVar[list[BindingType]] = [
+        *ARROW_FOCUS,
+        Binding("up", "row_focus(-1)", show=False),
+        Binding("down", "row_focus(1)", show=False),
+    ]
 
     def action_row_focus(self, step: int) -> None:
         _focus_child(self, step)

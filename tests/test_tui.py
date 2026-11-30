@@ -370,6 +370,12 @@ async def test_flechas_recorren_los_botones_de_los_modales(fake_alsa):
         assert focused() == "new"  # en el último botón no se mueve
         await pilot.press("left")
         assert focused() == "buy"
+        await pilot.press("down")
+        assert focused() == "new"  # los botones van uno debajo de otro: ↑ ↓ también
+        await pilot.press("down")
+        assert focused() == "new"
+        await pilot.press("up")
+        assert focused() == "buy"
 
         await pilot.press("enter")
         await _wait_for(pilot, lambda: isinstance(app.screen, BuyScreen) and bool(app.screen.packages))

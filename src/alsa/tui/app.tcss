@@ -520,15 +520,18 @@ HelpScreen.-short #help-cols {
 .dialog-buttons Button.-primary, #detail-actions Button.-primary {
     background: $panel;
     color: $secondary;
+    text-style: bold;
 }
 
 .dialog-buttons Button.-primary:hover, #detail-actions Button.-primary:hover {
     background: $primary-darken-2;
 }
 
+/* sin el «reverse» del foco por defecto, que pinta el texto sobre fondo oscuro */
 .dialog-buttons Button.-primary:focus, #detail-actions Button.-primary:focus {
     background: $secondary;
     color: $background;
+    text-style: bold;
 }
 
 Footer {
