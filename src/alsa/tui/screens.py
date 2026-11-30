@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import ClassVar
 
 from rich.text import Text
@@ -24,9 +24,10 @@ from textual.widgets import (
 )
 from textual.worker import Worker, WorkerState
 
-from alsa.core import MAX_ADULTS, search_bus
+from alsa.core import MADRID_TZ, MAX_ADULTS, search_bus
 from alsa.exceptions import AlsaError
 from alsa.models import Journey
+from alsa.tracking import CHECK_AFTER, CHECK_BEFORE
 from alsa.tui import fmt
 from alsa.tui.art import title_text
 from alsa.tui.purchase import (
@@ -37,8 +38,11 @@ from alsa.tui.purchase import (
     PurchaseScreen,
 )
 from alsa.tui.stations import StationOption
+from alsa.tui.tracking import LiveRouteScreen, TrackingScreen, TrackTarget
 from alsa.tui.widgets import (
     BusScene,
+    ButtonColumn,
+    ButtonRow,
     Chip,
     MonthCalendar,
     StationField,
@@ -109,6 +113,7 @@ class SearchScreen(Screen):
 
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("ctrl+x", "swap", "intercambiar"),
+        Binding("ctrl+l", "locate", "localizar autobús", priority=True),
         Binding("question_mark", "app.help", "ayuda", key_display="?", priority=True),
         Binding("f1", "app.help", show=False),
     ]
@@ -153,11 +158,12 @@ class SearchScreen(Screen):
                     yield Stepper("−", id="pax-minus")
                     yield Static(fmt.travellers(self.adults), id="pax-count")
                     yield Stepper("+", id="pax-plus")
-                with Horizontal(classes="row", id="submit-row"):
+                with ButtonRow(classes="row", id="submit-row"):
                     yield Label("", classes="field-label")
                     yield Button("Buscar autobuses", id="search", variant="primary", compact=True)
+                    yield Button("Localizar autobús", id="locate", compact=True, classes="link", tooltip="Dónde van hoy los autobuses de esta ruta (ctrl+l)")
                     yield Static("", id="form-error")
-            with Center(id="links"), Horizontal(id="links-row"):
+            with Center(id="links"), ButtonRow(id="links-row"):
                 yield Button("Ayuda", id="help", compact=True, classes="link")
                 yield Button("Créditos", id="credits", compact=True, classes="link")
             yield Static("", id="stations-status")
@@ -251,6 +257,8 @@ class SearchScreen(Screen):
             self.action_swap()
         elif button_id == "search":
             self.submit()
+        elif button_id == "locate":
+            self.action_locate()
         elif button_id == "help":
             self.run_action("app.help")
         elif button_id == "credits":
@@ -274,38 +282,56 @@ class SearchScreen(Screen):
     def _clear_error(self) -> None:
         self.query_one("#form-error", Static).update("")
 
-    def submit(self) -> None:
+    def _picked_route(self) -> tuple[StationOption, StationOption] | None:
+        """Salida y llegada elegidas, o None tras avisar en el formulario de lo que falta."""
         origin = self.query_one("#origin", StationField)
         destination = self.query_one("#destination", StationField)
         if origin.station is None:
             self._show_error("Elige la parada de salida", origin)
-            return
+            return None
         if destination.station is None:
             self._show_error("Elige la parada de llegada", destination)
-            return
+            return None
         if origin.station.id == destination.station.id:
             self._show_error("La salida y la llegada son la misma parada", destination)
-            return
-        if self.day < date.today():
-            self._set_day(date.today())
-        depart = self.query_one("#depart-after", Select).value
-        arrive = self.query_one("#arrive-before", Select).value
-        req = SearchRequest(
-            origin=origin.station,
-            destination=destination.station,
-            day=self.day,
-            adults=self.adults,
-            depart_after=None if depart == ANY_TIME else str(depart),
-            arrive_before=None if arrive == ANY_TIME else str(arrive),
-        )
+            return None
+        return origin.station, destination.station
+
+    def _leave(self, screen: Screen) -> None:
+        """El autocar sale de la escena (si hay sitio para verlo) y se abre `screen`."""
         self._clear_error()
         if self._bus_away:
             return
         self._bus_away = True
         if self.has_class("-tall"):
-            self.query_one(BusScene).depart(lambda: self.app.push_screen(ResultsScreen(req)))
+            self.query_one(BusScene).depart(lambda: self.app.push_screen(screen))
         else:
-            self.app.push_screen(ResultsScreen(req))
+            self.app.push_screen(screen)
+
+    def action_locate(self) -> None:
+        """Autobuses de hoy en la ruta elegida, con dónde van; el día del formulario no cuenta."""
+        route = self._picked_route()
+        if route is not None:
+            self._leave(LiveRouteScreen(*route))
+
+    def submit(self) -> None:
+        route = self._picked_route()
+        if route is None:
+            return
+        origin_station, destination_station = route
+        if self.day < date.today():
+            self._set_day(date.today())
+        depart = self.query_one("#depart-after", Select).value
+        arrive = self.query_one("#arrive-before", Select).value
+        req = SearchRequest(
+            origin=origin_station,
+            destination=destination_station,
+            day=self.day,
+            adults=self.adults,
+            depart_after=None if depart == ANY_TIME else str(depart),
+            arrive_before=None if arrive == ANY_TIME else str(arrive),
+        )
+        self._leave(ResultsScreen(req))
 
 
 class CalendarScreen(ModalScreen[date | None]):
@@ -323,7 +349,7 @@ class CalendarScreen(ModalScreen[date | None]):
                 "Flechas para moverte, RePág y AvPág para cambiar de mes, Enter para elegir.",
                 classes="dialog-hint",
             )
-            with Horizontal(classes="dialog-buttons"):
+            with ButtonRow(classes="dialog-buttons"):
                 yield Button("Elegir", id="pick", variant="primary", compact=True)
                 yield Button("Cancelar", id="cancel", compact=True, classes="link")
 
@@ -364,6 +390,7 @@ class ResultsScreen(Screen):
         Binding("s", "shift_day(1)", "día siguiente"),
         Binding("t", "toggle_filter", "filtro de hora"),
         Binding("p", "toggle_sold_out", "agotados"),
+        Binding("l", "track", "dónde va"),
         Binding("r", "reload", "actualizar", show=False),
         Binding("question_mark", "app.help", "ayuda", key_display="?"),
         Binding("f1", "app.help", show=False),
@@ -396,7 +423,7 @@ class ResultsScreen(Screen):
                 yield BusTable(id="table", cursor_type="row", zebra_stripes=True)
                 with Horizontal(id="detail"):
                     yield Static(id="detail-text")
-                    with Vertical(id="detail-actions"):
+                    with ButtonColumn(id="detail-actions"):
                         yield Button("Comprar en alsa.es", id="buy", variant="primary", compact=True)
                         yield Button("Nueva búsqueda", id="new", compact=True, classes="link")
         yield Footer(compact=True)
@@ -526,7 +553,7 @@ class ResultsScreen(Screen):
             summary.append("  ·  desde ")
             summary.append(fmt.price(min(j.cheapest_price for j in priced)), "bold #4ade80")
         elif available:
-            summary.append("  ·  sin precio en la lista: Enter carga sus tarifas", "#fbbf24")
+            summary.append("  ·  sin precio en la lista: Enter consulta sus tarifas", "#fbbf24")
         else:
             summary.append("  ·  sin plazas: prueba otro día", "bold #fbbf24")
         summary.append(f"  ·  por {SORTS[self.sort_index][0]}", "dim")
@@ -633,21 +660,38 @@ class ResultsScreen(Screen):
             text.append("Alsa no tiene plazas en este autobús. Elige otro o prueba otro día con a / s.", "dim")
         elif not j.fares:
             text.append("Sin precio: ", "bold #fbbf24")
-            text.append("Alsa no lo muestra en la lista. Enter para cargar sus tarifas y pagar", "dim")
+            text.append("Alsa no lo muestra en la lista. Enter para consultar sus tarifas en alsa.es", "dim")
         else:
             text.append("Desde ", "dim")
             text.append(fmt.price(j.cheapest_price), "bold #4ade80")
             if self.req.adults > 1:
                 text.append(f"  ({fmt.price(j.cheapest_price / self.req.adults)} por viajero)", "dim")
             text.append("   Enter para elegir tarifa y pagar", "dim")
+        if self._trackable(j):
+            text.append("\n")
+            if j.departure > datetime.now(MADRID_TZ):
+                text.append("Sale pronto: ", "bold #40c8ec")
+                text.append("l para ver por dónde viene y si llega tarde", "dim")
+            else:
+                text.append("En ruta ahora: ", "bold #40c8ec")
+                text.append("l para ver dónde va y si lleva retraso", "dim")
         self.query_one("#detail-text", Static).update(text)
         self.query_one("#buy", Button).disabled = not j.available
+
+    def _trackable(self, j: Journey) -> bool:
+        """Sale en las próximas 3 horas o va en ruta: su autocar puede estar ya de camino."""
+        now = datetime.now(MADRID_TZ)
+        if self.req.day != now.date():
+            return False
+        return j.departure - CHECK_BEFORE <= now <= j.arrival + CHECK_AFTER
 
     # --- acciones -------------------------------------------------------------
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         if action in ("buy", "sort"):
             return self.phase == "list"
+        if action == "track":
+            return self.phase == "list" and self.req.day == datetime.now(MADRID_TZ).date()
         if action == "toggle_sold_out":
             return self.phase != "loading" and any(not j.available for j in self.journeys)
         if action == "toggle_filter":
@@ -682,6 +726,11 @@ class ResultsScreen(Screen):
                 finished(choice)
 
         self.app.push_screen(BuyScreen(journey, self.req), chosen)
+
+    def action_track(self) -> None:
+        journey = self._current()
+        if journey is not None and self.req.day == datetime.now(MADRID_TZ).date():
+            self.app.push_screen(TrackingScreen(TrackTarget.from_journey(journey, self.req)))
 
     def _purchase_closed(self, result: str | None) -> None:
         if result == "new":
@@ -732,8 +781,9 @@ HELP = {
         ("Escribe y ↑ ↓", "elige parada de la lista"),
         ("Enter / Tab", "acepta la parada y sigue"),
         ("ctrl+x", "intercambia origen y destino"),
+        ("ctrl+l", "localiza los autobuses de hoy"),
         ("esc", "cierra la lista de paradas"),
-        ("← →", "Hoy, Mañana u Otro día"),
+        ("← →", "recorre día, hora y botones"),
         ("Tab / Enter", "hora y viajeros (− +)"),
     ],
     "Resultados": [
@@ -743,8 +793,16 @@ HELP = {
         ("a / s", "día anterior / siguiente"),
         ("t", "filtro de hora (si lo pusiste)"),
         ("p", "oculta agotados (si los hay)"),
+        ("l", "dónde va el autobús (hoy)"),
         ("r", "vuelve a buscar"),
         ("esc", "vuelve a la búsqueda"),
+    ],
+    "Localizar autobús": [
+        ("↑ ↓", "recorre los autobuses de hoy"),
+        ("Enter", "ruta y paradas del autobús"),
+        ("r", "actualiza ahora"),
+        ("m", "en el detalle, abre el mapa"),
+        ("esc", "vuelve"),
     ],
 }
 
@@ -772,14 +830,14 @@ class HelpScreen(ModalScreen[None]):
         with Vertical(id="help-box", classes="dialog"):
             yield Label("Ayuda", classes="dialog-title")
             with Horizontal(id="help-cols"):
-                yield Static(_help_section("Formulario"), classes="help-col")
+                yield Static(Text("\n\n").join([_help_section("Formulario"), _help_section("Localizar autobús")]), classes="help-col")
                 yield Static(_help_section("Resultados"), classes="help-col")
             yield Static(
                 Text("Al comprar, Chrome se abre en alsa.es con el autobús y la tarifa elegidos; los datos y el pago se hacen allí.", "dim"),
                 id="help-note",
                 classes="dialog-text",
             )
-            with Horizontal(classes="dialog-buttons"):
+            with ButtonRow(classes="dialog-buttons"):
                 yield Button("Cerrar", id="close", variant="primary", compact=True)
 
     @on(Button.Pressed, "#close")
@@ -802,7 +860,7 @@ class CreditsScreen(ModalScreen[None]):
         with Vertical(id="credits-box", classes="dialog"):
             yield Label("Créditos", classes="dialog-title")
             yield Static(text, classes="dialog-text")
-            with Horizontal(classes="dialog-buttons"):
+            with ButtonRow(classes="dialog-buttons"):
                 yield Button("Cerrar", id="close", variant="primary", compact=True)
 
     @on(Button.Pressed, "#close")

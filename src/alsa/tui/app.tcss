@@ -516,9 +516,22 @@ HelpScreen.-short #help-cols {
     text-style: bold;
 }
 
-.dialog-buttons Button.-primary:focus {
+/* como «Buscar autobuses»: relleno solo con el foco */
+.dialog-buttons Button.-primary, #detail-actions Button.-primary {
+    background: $panel;
+    color: $secondary;
+    text-style: bold;
+}
+
+.dialog-buttons Button.-primary:hover, #detail-actions Button.-primary:hover {
+    background: $primary-darken-2;
+}
+
+/* sin el «reverse» del foco por defecto, que pinta el texto sobre fondo oscuro */
+.dialog-buttons Button.-primary:focus, #detail-actions Button.-primary:focus {
     background: $secondary;
     color: $background;
+    text-style: bold;
 }
 
 Footer {
@@ -584,4 +597,28 @@ BuyScreen.-short .dialog {
 
 BuyScreen.-short #buy-summary {
     padding: 0 1;
+}
+
+/* --- seguimiento ---------------------------------------------------------- */
+
+#tracking-box {
+    width: 88;
+}
+
+#tracking-summary {
+    background: $panel;
+    padding: 1 2;
+    margin-bottom: 1;
+}
+
+#tracking-strip {
+    margin-bottom: 1;
+}
+
+TrackingScreen.-short #tracking-summary {
+    padding: 0 1;
+}
+
+TrackingScreen.-short #tracking-strip {
+    display: none;
 }
