@@ -1,8 +1,7 @@
 """Tests offline del seguimiento: «Localiza tu bus» falso, estimación del retraso, CLI, MCP y TUI."""
 
 import json
-from dataclasses import replace
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from itertools import pairwise
 from zoneinfo import ZoneInfo
 
@@ -255,12 +254,6 @@ def test_track_route_con_hora_consulta_solo_ese_autobus(fake_tracking):
     assert [c["_TrackingBusPortlet_WAR_Alsaportlet_service"] for c in _service_calls(sessions[0])] == ["2583"]
 
 
-def test_track_route_hora_y_parada_distinguen_dos_salidas(fake_tracking):
-    fake_tracking({})
-    buses, _ = track_route("90155", "90186", "08:30", origin_stop_id="5558", now=_at("10:53"))
-    assert [b.leg.origin_id for b in buses if b.checked] == ["5558"]
-
-
 # --- CLI y MCP ------------------------------------------------------------------------
 
 
@@ -372,95 +365,6 @@ def test_tira_de_la_ruta_tiene_su_alto_y_el_autocar_avanza():
 
 
 # --- TUI ------------------------------------------------------------------------------
-
-
-async def test_l_en_resultados_abre_donde_va_el_autobus(monkeypatch):
-    from test_tui import STATIONS, _req
-
-    import alsa.tui.app as app_module
-    from alsa.models import Fare, Journey
-    from alsa.tui import screens
-    from alsa.tui import tracking as tui_tracking
-    from alsa.tui.screens import ResultsScreen
-    from alsa.tui.tracking import TrackingScreen
-
-    now = datetime.now(TZ)
-    journey = Journey("155", "Madrid Estación Sur", "186", "Oviedo", now - timedelta(hours=4), now + timedelta(hours=2), 360, 0, "Comfort", [Fare(30.0, "FLEX", "FLX", "")])
-    on_the_way = estimate(_leg(), _parse_vehicle(_route()), _at("10:53"))
-    on_the_way = replace(on_the_way, leg=replace(on_the_way.leg, departure=journey.departure, arrival=journey.arrival))
-    asked: list[tuple] = []
-    monkeypatch.setattr(app_module, "get_all_stations", lambda: STATIONS)
-    monkeypatch.setattr(screens, "search_bus", lambda *a: ([journey], [], "https://alsa.test"))
-
-    def fake_track(*args, **kwargs):
-        asked.append(args)
-        return [on_the_way], []
-
-    monkeypatch.setattr(tui_tracking, "track_route", fake_track)
-    app = app_module.AlsaApp()
-    async with app.run_test(size=(110, 40)) as pilot:
-        app.push_screen(ResultsScreen(_req(day=date.today())))
-        for _ in range(100):
-            if isinstance(app.screen, ResultsScreen) and app.screen.phase == "list":
-                break
-            await pilot.pause(0.05)
-        assert "En ruta ahora" in str(app.screen.query_one("#detail-text").render())
-        await pilot.press("l")
-        for _ in range(100):
-            if isinstance(app.screen, TrackingScreen) and app.screen.tracking is not None:
-                break
-            await pilot.pause(0.05)
-        screen = app.screen
-        assert asked[0] == ("90155", "90186", journey.departure.strftime("%H:%M"), "155")
-        assert "16 min tarde" in str(screen.query_one("#tracking-headline").render())
-        await pilot.press("escape")
-        await pilot.pause(0.1)
-        assert isinstance(app.screen, ResultsScreen)
-
-
-async def test_bus_que_sale_pronto_invita_a_ver_por_donde_viene(monkeypatch):
-    from test_tui import STATIONS, _req
-
-    import alsa.tui.app as app_module
-    from alsa.models import Fare, Journey
-    from alsa.tui import screens
-    from alsa.tui.screens import ResultsScreen
-
-    now = datetime.now(TZ)
-    soon = Journey("155", "Madrid Estación Sur", "186", "Oviedo", now + timedelta(hours=1), now + timedelta(hours=6), 300, 0, "Comfort", [Fare(30.0, "FLEX", "FLX", "")])
-    later = Journey("155", "Madrid Estación Sur", "186", "Oviedo", now + timedelta(hours=5), now + timedelta(hours=10), 300, 0, "Comfort", [Fare(30.0, "FLEX", "FLX", "")])
-    monkeypatch.setattr(app_module, "get_all_stations", lambda: STATIONS)
-    monkeypatch.setattr(screens, "search_bus", lambda *a: ([soon, later], [], "https://alsa.test"))
-    app = app_module.AlsaApp()
-    async with app.run_test(size=(110, 40)) as pilot:
-        app.push_screen(ResultsScreen(_req(day=date.today())))
-        for _ in range(100):
-            if isinstance(app.screen, ResultsScreen) and app.screen.phase == "list":
-                break
-            await pilot.pause(0.05)
-        detail = app.screen.query_one("#detail-text")
-        assert "Sale pronto" in str(detail.render())
-        await pilot.press("down")  # sale dentro de 5 horas: aún no
-        assert "l para ver" not in str(detail.render())
-
-
-async def test_l_no_se_ofrece_para_otro_dia(monkeypatch):
-    from test_tui import JOURNEYS, STATIONS, _req
-
-    import alsa.tui.app as app_module
-    from alsa.tui import screens
-    from alsa.tui.screens import ResultsScreen
-
-    monkeypatch.setattr(app_module, "get_all_stations", lambda: STATIONS)
-    monkeypatch.setattr(screens, "search_bus", lambda *a: (list(JOURNEYS), [], "https://alsa.test"))
-    app = app_module.AlsaApp()
-    async with app.run_test(size=(110, 40)) as pilot:
-        app.push_screen(ResultsScreen(_req(day=date.today() + timedelta(days=1))))
-        for _ in range(100):
-            if isinstance(app.screen, ResultsScreen) and app.screen.phase == "list":
-                break
-            await pilot.pause(0.05)
-        assert app.screen.check_action("track", ()) is False
 
 
 # --- «Localizar autobús» desde el formulario ---------------------------------------------
@@ -916,8 +820,8 @@ async def test_segundo_tramo_conserva_expedicion_al_actualizar(fake_tracking, mo
         assert screen.tracking.leg.service == "second"
 
 
-async def test_desde_busqueda_fija_el_tramo_y_retira_del_mapa_un_recorrido_incompatible(fake_tracking, monkeypatch):
-    from test_tui import JOURNEYS, STATIONS, _req
+async def test_recorrido_incompatible_al_actualizar_retira_el_mapa(fake_tracking, monkeypatch):
+    from test_tui import STATIONS
 
     import alsa.tui.app as app_module
     from alsa.tui.tracking import TrackingScreen, TrackTarget
@@ -927,32 +831,23 @@ async def test_desde_busqueda_fija_el_tramo_y_retira_del_mapa_un_recorrido_incom
     routes = {"A": _route(), "B": _route()}
     trips = [other, first]
     sessions = fake_tracking(routes, trips)
-    journey = replace(JOURNEYS[0], origin_id="155", destination_id="186", departure=_at("06:15"), arrival=_at("12:45"))
-    target = TrackTarget.from_journey(journey, _req())
+    buses, _ = track_route("90155", "90186", "06:15", now=_at("10:53"))
+    leg = next(b.leg for b in buses if b.leg.service == "A")
     monkeypatch.setattr(app_module, "get_all_stations", lambda: STATIONS)
     app = app_module.AlsaApp()
     async with app.run_test() as pilot:
-        screen = TrackingScreen(target)
+        screen = TrackingScreen(TrackTarget.from_leg(leg, "90155", "90186"))
         app.push_screen(screen)
         await _wait(pilot, lambda: screen.tracking is not None)
         assert screen.tracking.leg.service == "A"
         await pilot.press("v")
         assert screen.view == "mapa"
-        trips.reverse()
-        other["legs"][0]["arrivalTime"] = "12:45"
         routes["A"]["itinerario"].pop(0)
         await pilot.press("r")
         await _wait(pilot, lambda: screen.tracking.status == "unmatched_route")
         assert screen.view == "ruta" and not screen.query_one("#map").display
         assert "Recorrido sin identificar" in str(screen.query_one("#tracking-headline").render())
         assert [c[tracking.TRACKING_NS + "service"] for c in _service_calls(sessions[-1])] == ["A"]
-
-        # Desde cero, dos viajes con la misma salida y llegada no identifican una expedición.
-        await pilot.press("escape")
-        fresh = TrackingScreen(target)
-        app.push_screen(fresh)
-        await _wait(pilot, lambda: fresh.checked_at is not None)
-        assert fresh.tracking is None and not fresh.query_one("#map").display
 
 
 async def test_mcp_recorrido_ambiguo_devuelve_posicion_nula(fake_tracking):
@@ -1146,28 +1041,6 @@ async def test_localizar_no_cuenta_en_ruta_los_que_esperan_para_salir(live_app, 
         assert "1 esperando para salir" in summary and "en ruta" not in summary
 
 
-async def test_l_usa_el_dia_de_madrid_y_no_el_del_ordenador(monkeypatch):
-    from test_tui import JOURNEYS, STATIONS, _req
-
-    import alsa.tui.app as app_module
-    from alsa.tui import screens
-    from alsa.tui.screens import ResultsScreen
-
-    class MadridClock(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return _at("10:53").astimezone(tz)
-
-    monkeypatch.setattr(app_module, "get_all_stations", lambda: STATIONS)
-    monkeypatch.setattr(screens, "search_bus", lambda *a: (list(JOURNEYS), [], "https://alsa.test"))
-    monkeypatch.setattr(screens, "datetime", MadridClock)
-    app = app_module.AlsaApp()
-    async with app.run_test(size=(110, 40)) as pilot:
-        app.push_screen(ResultsScreen(_req(day=date(2026, 11, 26))))
-        await _wait(pilot, lambda: isinstance(app.screen, ResultsScreen) and app.screen.phase == "list")
-        assert app.screen.check_action("track", ()) is True
-
-
 def test_bus_llegado_y_parado_en_tu_destino_la_da_por_pasada():
     leg = _leg(destination_id="139", arr="10:45", destination="LEON")
     t = estimate(leg, _parse_vehicle(_route("42.59063", "-5.57722")), _at("10:55"))
@@ -1197,3 +1070,106 @@ def test_en_tu_parada_pasada_su_hora_dice_saliendo_y_no_una_hora_vieja():
     assert "pasa ≈" not in str(headline(late)) and "parado en" not in str(headline(late))
     assert status_label(late, _at("11:03")).plain == "saliendo de tu parada"
     assert str(headline(on_time)).startswith("Va hacia Leon: pasa ≈ 11:00")
+
+
+def test_parado_en_tu_parada_con_retraso_el_mapa_da_la_salida_estimada():
+    from alsa.tui.tracking import map_stops
+
+    leg = _leg(origin_id="139", destination_id="186", dep="11:00", origin="LEON")
+    late = estimate(leg, _parse_vehicle(_route("42.59063", "-5.57722")), _at("11:03"))
+    text = map_stops(late).plain
+    assert f"Parado en Leon · salida ≈ {late.estimated_departure:%H:%M}" in text
+    assert "salida 11:00 (horario)" not in text
+
+
+async def test_si_falla_al_actualizar_la_tira_sigue_aunque_no_haya_paradas(live_app, monkeypatch):
+    from alsa.exceptions import AlsaTimeoutError
+    from alsa.models import Vehicle
+    from alsa.tui import tracking as tui
+
+    def fail(*args, **kwargs):
+        raise AlsaTimeoutError(15)
+
+    monkeypatch.setattr(tui, "track_route", fail)
+    app_class, _ = live_app
+    t = BusTracking(leg=_leg(), checked=True, vehicle=Vehicle("L", "Madrid", "Gijón", None, None, []), status="no_position")
+    app = app_class()
+    async with app.run_test(size=(120, 40)) as pilot:
+        screen = tui.TrackingScreen(tui.TrackTarget.from_leg(t.leg, "90155", "90186"), t, _at("10:53"))
+        app.push_screen(screen)
+        await pilot.pause()
+        assert screen.query_one(tui.RouteStrip).tracking is t
+        await pilot.press("r")
+        await _wait(pilot, lambda: screen._refresh_error)
+        assert screen.query_one(tui.RouteStrip).tracking is t
+
+
+async def test_el_panel_de_paradas_no_se_queda_con_el_foco_al_volver_a_la_ruta(live_app):
+    from alsa.tui.tracking import TrackingScreen, TrackTarget
+
+    app_class, _ = live_app
+    t = estimate(_leg(), _parse_vehicle(_route()), _at("10:53"))
+    app = app_class()
+    async with app.run_test(size=(120, 40)) as pilot:
+        screen = TrackingScreen(TrackTarget.from_leg(t.leg, "90155", "90186"), t, _at("10:53"))
+        app.push_screen(screen)
+        await pilot.pause()
+        await pilot.press("v", "tab", "tab", "tab", "tab")
+        assert screen.focused.id in ("back", "refresh", "map")
+        await pilot.press("v")
+        assert screen.view == "ruta" and screen.focused.display
+
+
+async def test_localizar_con_otro_dia_avisa_que_son_los_de_hoy(live_app):
+    from alsa.tui.tracking import LiveRouteScreen
+
+    app_class, _ = live_app
+    app = app_class()
+    async with app.run_test(size=(110, 40)) as pilot:
+        await _wait(pilot, lambda: app.stations is not None)
+        await pilot.press(*"mad", "enter", *"ovi", "enter")
+        form = app.screen
+        assert str(form.query_one("#locate").label) == "Localizar los de hoy"
+        await pilot.press("right", "enter", "ctrl+l")  # Mañana
+        await _wait(pilot, lambda: isinstance(app.screen, LiveRouteScreen) and app.screen.phase == "list")
+        assert any("Solo se pueden localizar los autobuses de hoy" in n.message for n in app._notifications)
+
+
+async def test_localizar_hoy_no_avisa(live_app):
+    from alsa.tui.tracking import LiveRouteScreen
+
+    app_class, _ = live_app
+    app = app_class()
+    async with app.run_test(size=(110, 40)) as pilot:
+        await _wait(pilot, lambda: app.stations is not None)
+        await pilot.press(*"mad", "enter", *"ovi", "enter", "ctrl+l")
+        await _wait(pilot, lambda: isinstance(app.screen, LiveRouteScreen) and app.screen.phase == "list")
+        assert not list(app._notifications)
+
+
+async def test_la_ayuda_muestra_las_teclas_de_la_pantalla_actual(live_app):
+    from alsa.tui.screens import HelpScreen
+    from alsa.tui.tracking import LiveRouteScreen
+
+    app_class, _ = live_app
+    app = app_class()
+    async with app.run_test(size=(110, 40)) as pilot:
+        await _wait(pilot, lambda: app.stations is not None)
+        await pilot.press("question_mark")
+        keys = str(app.screen.query_one("#help-keys").render())
+        assert isinstance(app.screen, HelpScreen) and app.screen.section == "Formulario"
+        assert "ctrl+x" in keys and "ordena" not in keys
+        await pilot.press("escape", *"mad", "enter", *"ovi", "enter", "ctrl+l")
+        await _wait(pilot, lambda: isinstance(app.screen, LiveRouteScreen) and app.screen.phase == "list")
+        assert app.screen.active_bindings["enter"].binding.description == "ver la ruta"
+        await pilot.press("question_mark")
+        keys = str(app.screen.query_one("#help-keys").render())
+        assert app.screen.section == "Localizar autobús" and "en el mapa" in keys and "ctrl+x" not in keys
+
+
+def test_mapa_pequeno_se_encuadra_con_su_tamano_real():
+    from alsa.tui.spain_map import map_pixels
+
+    t = estimate(_leg(), _parse_vehicle(_route()), _at("10:53"))
+    pixels = map_pixels(8, 6, t)
+    assert len(pixels) == 6 and all(len(row) == 8 for row in pixels)

@@ -174,7 +174,6 @@ def track_route(
     origin_id: str,
     destination_id: str,
     departure: str | None = None,
-    origin_stop_id: str | None = None,
     now: datetime | None = None,
     *,
     selected_leg: TrackedLeg | None = None,
@@ -201,13 +200,7 @@ def track_route(
             matches = [leg for leg in matches if leg.departure == selected_leg.departure]
         wanted = {id(leg) for leg in matches}
     elif departure is not None:
-        trips = {
-            leg.trip
-            for leg in legs
-            if leg.leg == 1
-            and leg.departure.strftime("%H:%M") == departure
-            and (origin_stop_id is None or leg.origin_id == origin_stop_id)
-        }
+        trips = {leg.trip for leg in legs if leg.leg == 1 and leg.departure.strftime("%H:%M") == departure}
         wanted = {id(leg) for leg in legs if leg.trip in trips}
     else:
         wanted = {id(leg) for leg in legs if leg.departure - CHECK_BEFORE <= now <= leg.arrival + CHECK_AFTER}

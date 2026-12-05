@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, replace
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from typing import ClassVar
 
 from rich.text import Text
@@ -24,10 +24,9 @@ from textual.widgets import (
 )
 from textual.worker import Worker, WorkerState
 
-from alsa.core import MADRID_TZ, MAX_ADULTS, search_bus
+from alsa.core import MAX_ADULTS, search_bus
 from alsa.exceptions import AlsaError
 from alsa.models import Journey
-from alsa.tracking import CHECK_AFTER, CHECK_BEFORE
 from alsa.tui import fmt
 from alsa.tui.art import title_text
 from alsa.tui.purchase import (
@@ -38,7 +37,7 @@ from alsa.tui.purchase import (
     PurchaseScreen,
 )
 from alsa.tui.stations import StationOption
-from alsa.tui.tracking import LiveRouteScreen, TrackingScreen, TrackTarget
+from alsa.tui.tracking import LiveRouteScreen
 from alsa.tui.widgets import (
     BusScene,
     ButtonColumn,
@@ -108,12 +107,14 @@ def describe_filter(req: SearchRequest) -> str:
 class SearchScreen(Screen):
     """Formulario: desde, hasta, día, hora y viajeros."""
 
+    HELP_SECTION = "Formulario"
+
     VERTICAL_BREAKPOINTS: ClassVar[list[tuple[int, str]]] = [(0, "-tiny"), (22, "-compact"), (24, "-roomy"), (30, "-short"), (35, "-tall")]
     HORIZONTAL_BREAKPOINTS: ClassVar[list[tuple[int, str]]] = [(0, "-narrow"), (78, "-wide")]
 
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("ctrl+x", "swap", "intercambiar"),
-        Binding("ctrl+l", "locate", "localizar autobús", priority=True),
+        Binding("ctrl+l", "locate", "localizar los de hoy", priority=True),
         Binding("question_mark", "app.help", "ayuda", key_display="?", priority=True),
         Binding("f1", "app.help", show=False),
     ]
@@ -130,7 +131,7 @@ class SearchScreen(Screen):
             with Center():
                 yield Static(title_text(), id="title")
             with Center():
-                yield Static("Horarios y precios de los autobuses de Alsa, en tu terminal", id="tagline")
+                yield Static("Horarios, precios y dónde va tu autobús de Alsa, en tu terminal", id="tagline")
             yield BusScene(id="scene")
             with Center(), Vertical(id="form"):
                 with Horizontal(classes="row"):
@@ -161,7 +162,7 @@ class SearchScreen(Screen):
                 with ButtonRow(classes="row", id="submit-row"):
                     yield Label("", classes="field-label")
                     yield Button("Buscar autobuses", id="search", variant="primary", compact=True)
-                    yield Button("Localizar autobús", id="locate", compact=True, classes="link", tooltip="Dónde van hoy los autobuses de esta ruta (ctrl+l)")
+                    yield Button("Localizar los de hoy", id="locate", compact=True, classes="link", tooltip="Dónde van hoy los autobuses de esta ruta (ctrl+l)")
                     yield Static("", id="form-error")
             with Center(id="links"), ButtonRow(id="links-row"):
                 yield Button("Ayuda", id="help", compact=True, classes="link")
@@ -312,6 +313,8 @@ class SearchScreen(Screen):
         """Autobuses de hoy en la ruta elegida, con dónde van; el día del formulario no cuenta."""
         route = self._picked_route()
         if route is not None:
+            if self.day != date.today():
+                self.notify("Solo se pueden localizar los autobuses de hoy.", title="Localizar", timeout=3)
             self._leave(LiveRouteScreen(*route))
 
     def submit(self) -> None:
@@ -381,6 +384,8 @@ class BusTable(DataTable):
 class ResultsScreen(Screen):
     """Lista de autobuses con su detalle; Enter abre la compra."""
 
+    HELP_SECTION = "Resultados"
+
     HORIZONTAL_BREAKPOINTS: ClassVar[list[tuple[int, str]]] = [(0, "-narrow"), (100, "-wide")]
 
     BINDINGS: ClassVar[list[BindingType]] = [
@@ -390,8 +395,7 @@ class ResultsScreen(Screen):
         Binding("s", "shift_day(1)", "día siguiente"),
         Binding("t", "toggle_filter", "filtro de hora"),
         Binding("p", "toggle_sold_out", "agotados"),
-        Binding("l", "track", "dónde va"),
-        Binding("r", "reload", "actualizar", show=False),
+        Binding("r", "reload", "actualizar"),
         Binding("question_mark", "app.help", "ayuda", key_display="?"),
         Binding("f1", "app.help", show=False),
     ]
@@ -665,31 +669,14 @@ class ResultsScreen(Screen):
             if self.req.adults > 1:
                 text.append(f"  ({fmt.price(j.cheapest_price / self.req.adults)} por viajero)", "dim")
             text.append("   Enter para elegir tarifa y pagar", "dim")
-        if self._trackable(j):
-            text.append("\n")
-            if j.departure > datetime.now(MADRID_TZ):
-                text.append("Sale pronto: ", "bold #40c8ec")
-                text.append("l para ver por dónde viene y si llega tarde", "dim")
-            else:
-                text.append("En ruta ahora: ", "bold #40c8ec")
-                text.append("l para ver dónde va y si lleva retraso", "dim")
         self.query_one("#detail-text", Static).update(text)
         self.query_one("#buy", Button).disabled = not j.available
-
-    def _trackable(self, j: Journey) -> bool:
-        """Sale en las próximas 3 horas o va en ruta: su autocar puede estar ya de camino."""
-        now = datetime.now(MADRID_TZ)
-        if self.req.day != now.date():
-            return False
-        return j.departure - CHECK_BEFORE <= now <= j.arrival + CHECK_AFTER
 
     # --- acciones -------------------------------------------------------------
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         if action in ("buy", "sort"):
             return self.phase == "list"
-        if action == "track":
-            return self.phase == "list" and self.req.day == datetime.now(MADRID_TZ).date()
         if action == "toggle_sold_out":
             return self.phase != "loading" and any(not j.available for j in self.journeys)
         if action == "toggle_filter":
@@ -724,11 +711,6 @@ class ResultsScreen(Screen):
                 finished(choice)
 
         self.app.push_screen(BuyScreen(journey, self.req), chosen)
-
-    def action_track(self) -> None:
-        journey = self._current()
-        if journey is not None and self.req.day == datetime.now(MADRID_TZ).date():
-            self.app.push_screen(TrackingScreen(TrackTarget.from_journey(journey, self.req)))
 
     def _purchase_closed(self, result: str | None) -> None:
         if result == "new":
@@ -773,69 +755,89 @@ class ResultsScreen(Screen):
         self.action_back()
 
 
-# ctrl+q y la tecla de ayuda ya van siempre en la barra de abajo.
+# ctrl+q y la tecla de ayuda ya van siempre en la barra de abajo. Cada grupo va separado por una línea.
 HELP = {
     "Formulario": [
-        ("Escribe y ↑ ↓", "elige parada de la lista"),
-        ("Enter / Tab", "acepta la parada y sigue"),
-        ("ctrl+x", "intercambia origen y destino"),
-        ("ctrl+l", "localiza los autobuses de hoy"),
-        ("esc", "cierra la lista de paradas"),
-        ("← →", "recorre día, hora y botones"),
-        ("Tab / Enter", "hora y viajeros (− +)"),
+        [
+            ("Escribe y ↑ ↓", "elige parada de la lista"),
+            ("Enter / Tab", "acepta la parada y sigue"),
+            ("esc", "cierra la lista de paradas"),
+            ("ctrl+x", "intercambia origen y destino"),
+        ],
+        [
+            ("Tab / shift+Tab", "siguiente / anterior campo"),
+            ("← →", "recorre día, hora y botones"),
+            ("Enter", "pulsa el botón elegido, como − +"),
+        ],
+        [("ctrl+l", "localiza los autobuses de hoy")],
     ],
     "Resultados": [
-        ("↑ ↓", "recorre los autobuses"),
-        ("Enter", "elige tarifa y abre la compra"),
-        ("o", "ordena: hora, precio, duración"),
-        ("a / s", "día anterior / siguiente"),
-        ("t", "filtro de hora (si lo pusiste)"),
-        ("p", "oculta agotados (si los hay)"),
-        ("l", "dónde va el autobús (hoy)"),
-        ("r", "vuelve a buscar"),
-        ("esc", "vuelve a la búsqueda"),
+        [
+            ("↑ ↓", "recorre los autobuses"),
+            ("Enter", "elige tarifa y abre la compra"),
+            ("esc", "vuelve a la búsqueda"),
+        ],
+        [
+            ("o", "ordena: hora, precio, duración"),
+            ("a / s", "día anterior / siguiente"),
+            ("t", "filtro de hora (si lo pusiste)"),
+            ("p", "oculta agotados (si los hay)"),
+            ("r", "vuelve a buscar"),
+        ],
     ],
     "Localizar autobús": [
-        ("↑ ↓", "recorre los autobuses de hoy"),
-        ("Enter", "ruta y paradas del autobús"),
-        ("r", "actualiza ahora"),
-        ("v / z", "en el detalle, mapa y zoom"),
-        ("m", "en el detalle, OpenStreetMap"),
-        ("esc", "vuelve"),
+        [
+            ("↑ ↓", "recorre los autobuses de hoy"),
+            ("Enter", "ruta y paradas del autobús"),
+            ("r", "actualiza ahora"),
+            ("esc", "vuelve"),
+        ],
+        [
+            ("v", "en el detalle, cambia entre ruta y mapa"),
+            ("z", "en el mapa, tu viaje o España entera"),
+            ("↑ ↓", "en el mapa, recorre las paradas"),
+            ("m", "en el detalle, mapa en el navegador"),
+        ],
     ],
 }
 
 
 def _help_section(title: str) -> Text:
     text = Text()
-    text.append(f"{title}\n", "bold #40c8ec")
-    for key, desc in HELP[title]:
-        text.append(f"  {key:<14}", "bold")
-        text.append(f"{desc}\n")
+    for n, group in enumerate(HELP[title]):
+        if n:
+            text.append("\n")
+        for key, desc in group:
+            text.append(f"{key:<17}", "bold")
+            text.append(f"{desc}\n")
     text.rstrip()
     return text
 
 
 class HelpScreen(ModalScreen[None]):
-    HORIZONTAL_BREAKPOINTS: ClassVar[list[tuple[int, str]]] = [(0, "-narrow"), (110, "-wide")]
-    VERTICAL_BREAKPOINTS: ClassVar[list[tuple[int, str]]] = [(0, "-short"), (33, "-tall")]
+    """Las teclas de la pantalla desde la que se abre."""
+
+    VERTICAL_BREAKPOINTS: ClassVar[list[tuple[int, str]]] = [(0, "-short"), (22, "-tall")]
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("escape", "close", "cerrar"),
         Binding("f1", "close", show=False),
         Binding("question_mark", "close", show=False),
     ]
 
+    def __init__(self, section: str = "Formulario") -> None:
+        super().__init__()
+        self.section = section
+
     def compose(self) -> ComposeResult:
         with Vertical(id="help-box", classes="dialog"):
-            yield Label("Ayuda", classes="dialog-title")
-            with Horizontal(id="help-cols"):
-                yield Static(Text("\n\n").join([_help_section("Formulario"), _help_section("Localizar autobús")]), classes="help-col")
-                yield Static(_help_section("Resultados"), classes="help-col")
-            yield Static(
-                Text("Al comprar, Chrome se abre en alsa.es con el autobús y la tarifa elegidos; los datos y el pago se hacen allí.", "dim"),
-                id="help-note",
-                classes="dialog-text",
-            )
+            yield Label(f"Ayuda · {self.section}", classes="dialog-title")
+            yield Static(_help_section(self.section), id="help-keys")
+            if self.section == "Resultados":
+                yield Static(
+                    Text("Al comprar, Chrome se abre en alsa.es con el autobús y la tarifa elegidos; los datos y el pago se hacen allí.", "dim"),
+                    id="help-note",
+                    classes="dialog-text",
+                )
             with ButtonRow(classes="dialog-buttons"):
                 yield Button("Cerrar", id="close", variant="primary", compact=True)
 

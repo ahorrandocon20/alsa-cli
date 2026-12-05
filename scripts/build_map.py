@@ -1,12 +1,6 @@
-"""Genera src/alsa/tui/map_es.json, el mapa de la TUI, a partir de Natural Earth (dominio público).
+"""Genera src/alsa/tui/map_es.json desde Natural Earth: provincias y países vecinos simplificados a ~1 km.
 
-Uso:
-    curl -LO https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_admin_1_states_provinces.geojson
-    python scripts/build_map.py ne_10m_admin_1_states_provinces.geojson
-
-Guarda las provincias de la península, Baleares, Ceuta y Melilla (con su comunidad) y los
-países vecinos, simplificados a ~1 km y con coordenadas enteras en milésimas de grado,
-cada punto como diferencia con el anterior para que el archivo pese poco.
+Uso: python scripts/build_map.py ne_10m_admin_1_states_provinces.geojson (de github.com/nvkelso/natural-earth-vector).
 """
 
 from __future__ import annotations

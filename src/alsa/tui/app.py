@@ -84,7 +84,7 @@ class AlsaApp(App[None]):
 
     def action_help(self) -> None:
         if not isinstance(self.screen, HelpScreen):
-            self.push_screen(HelpScreen())
+            self.push_screen(HelpScreen(getattr(self.screen, "HELP_SECTION", "Formulario")))
 
 
 def run() -> None:
