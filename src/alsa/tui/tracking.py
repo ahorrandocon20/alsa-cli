@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 import webbrowser
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, ClassVar
 
@@ -22,7 +22,7 @@ from textual.worker import Worker, WorkerState
 
 from alsa.core import MADRID_TZ
 from alsa.exceptions import AlsaError
-from alsa.models import BusTracking, Journey, TrackedLeg, map_url
+from alsa.models import BusTracking, TrackedLeg, map_url
 from alsa.tracking import track_route
 from alsa.tui import fmt
 from alsa.tui.art import MINI_BUS_WIDTH, STRIP_HEIGHT, render, route_strip
@@ -37,7 +37,6 @@ from alsa.tui.spain_map import (
 from alsa.tui.widgets import BusScene, ButtonColumn, ButtonRow
 
 if TYPE_CHECKING:
-    from alsa.tui.screens import SearchRequest
     from alsa.tui.stations import StationOption
 
 REFRESH_SECONDS = 60  # Alsa actualiza la posición cada poco; no hace falta preguntar más a menudo
@@ -271,29 +270,21 @@ class RouteStrip(Widget):
 
 @dataclass(frozen=True)
 class TrackTarget:
-    """El autobús que se sigue: la ruta buscada (paradas o ciudades) y su salida."""
+    """El autobús que se sigue: la ruta buscada (paradas o ciudades) y su tramo."""
 
     origin_id: str
     destination_id: str
-    origin_stop_id: str
-    destination_stop_id: str
     origin_name: str
     destination_name: str
     departure: datetime
     arrival: datetime
-    leg: TrackedLeg | None = None
-
-    @classmethod
-    def from_journey(cls, j: Journey, req: SearchRequest) -> TrackTarget:
-        return cls(req.origin.id, req.destination.id, j.origin_id, j.destination_id, j.origin_name, j.destination_name, j.departure, j.arrival)
+    leg: TrackedLeg
 
     @classmethod
     def from_leg(cls, leg: TrackedLeg, origin_id: str, destination_id: str) -> TrackTarget:
         return cls(
             origin_id,
             destination_id,
-            leg.origin_id,
-            leg.destination_id,
             fmt.place(leg.origin_name),
             fmt.place(leg.destination_name),
             leg.departure,
@@ -408,7 +399,8 @@ def map_stops(t: BusTracking) -> Text:
             stop = v.stops[first]
             first += 1
             text.append(f"Parado en {fmt.place(stop.town or stop.name)}", "bold #40c8ec")
-            text.append(f" · salida {fmt.hm(stop.departure)} (horario)\n", "dim")
+            eta = t.estimated_departure if first - 1 == t.origin_stop else None
+            text.append(f" · salida ≈ {_hm(eta)}\n" if eta else f" · salida {fmt.hm(stop.departure)} (horario)\n", "dim")
         count = end - first + 1
         title = "1 parada hasta tu destino" if count == 1 else f"{count} paradas hasta tu destino"
     else:
@@ -436,30 +428,10 @@ def map_stops(t: BusTracking) -> Text:
     return text
 
 
-def find_leg(trackings: list[BusTracking], target: TrackTarget, now: datetime) -> BusTracking | None:
-    """Identifica el viaje de los resultados y elige su tramo actual o el siguiente."""
-    # track_route ya ha filtrado por hora y parada de salida. Comprobamos la fecha
-    # y la parada de llegada del viaje completo antes de elegir uno de sus tramos.
-    checked = [t for t in trackings if t.checked]
-    starts = {t.leg.trip for t in checked if t.leg.leg == 1 and t.leg.departure.date() == target.departure.date()}
-    ends = [
-        t.leg for t in checked
-        if t.leg.trip in starts and t.leg.leg == t.leg.legs and t.leg.destination_id == target.destination_stop_id
-    ]
-    if len(ends) > 1:
-        ends = [leg for leg in ends if leg.arrival == target.arrival]
-    if len(ends) != 1:
-        return None
-    legs = [t for t in checked if t.leg.trip == ends[0].trip]
-    for t in legs:
-        if t.leg.departure <= now <= t.leg.arrival:
-            return t
-    upcoming = [t for t in legs if t.leg.departure > now]
-    return upcoming[0] if upcoming else legs[-1]
-
-
 class TrackingScreen(ModalScreen[None]):
     """Dónde va un autobús, con retraso y paradas; se actualiza solo."""
+
+    HELP_SECTION = "Localizar autobús"
 
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("escape", "close", "volver"),
@@ -515,6 +487,7 @@ class TrackingScreen(ModalScreen[None]):
 
     def on_mount(self) -> None:
         self.query_one("#back", Button).focus()
+        self.query_one("#map-sidebar").can_focus = False  # ↑ ↓ lo recorren desde la pantalla
         self.set_interval(REFRESH_SECONDS, self.action_refresh)
         self.set_interval(0.5, self._tick_loading)
         if self.tracking is not None and self.checked_at is not None:
@@ -536,12 +509,8 @@ class TrackingScreen(ModalScreen[None]):
     def _fetch(self) -> tuple[BusTracking | None, datetime]:
         now = datetime.now(MADRID_TZ)
         j = self.target
-        if j.leg is not None:
-            rows, _ = track_route(j.origin_id, j.destination_id, selected_leg=j.leg, now=now)
-            return next((t for t in rows if t.checked), None), now
-
-        rows, _ = track_route(j.origin_id, j.destination_id, fmt.hm(j.departure), j.origin_stop_id, now=now)
-        return find_leg(rows, j, now), now
+        rows, _ = track_route(j.origin_id, j.destination_id, selected_leg=j.leg, now=now)
+        return next((t for t in rows if t.checked), None), now
 
     def on_worker_state_changed(self, event: Worker.StateChanged) -> None:
         if event.worker.group != "tracking" or event.state not in (WorkerState.SUCCESS, WorkerState.ERROR):
@@ -553,13 +522,11 @@ class TrackingScreen(ModalScreen[None]):
             if self.tracking is None:
                 self.query_one("#tracking-headline", Static).update("")
             self._render_view()
-            self.query_one(RouteStrip).show(self.tracking if self._has_route() else None, stale=True)
+            self.query_one(RouteStrip).show(self.tracking if self.tracking and self.tracking.vehicle else None, stale=True)
             self._render_note()
             return
         self._refresh_error = ""
         self.tracking, self.checked_at = event.worker.result
-        if self.target.leg is None and self.tracking is not None:
-            self.target = replace(self.target, leg=self.tracking.leg)
         self._render_tracking()
 
     def _tick_loading(self) -> None:
@@ -579,11 +546,7 @@ class TrackingScreen(ModalScreen[None]):
         strip_widget = self.query_one(RouteStrip)
         if t is None:
             strip_widget.show(None)
-            message = (
-                "No se encuentra el tramo seleccionado en «Localiza tu bus»."
-                if self.target.leg else "No se ha podido identificar este viaje en «Localiza tu bus» de hoy."
-            )
-            self.query_one("#tracking-headline", Static).update(Text(message, "bold #fbbf24"))
+            self.query_one("#tracking-headline", Static).update(Text("No se encuentra el tramo seleccionado en «Localiza tu bus».", "bold #fbbf24"))
         else:
             strip_widget.show(t if t.vehicle is not None else None)
             where = whereabouts(t)
@@ -736,8 +699,14 @@ def status_label(t: BusTracking, now: datetime) -> Text:
     return Text(label, style)
 
 
+class LiveTable(DataTable):
+    BINDINGS: ClassVar[list[BindingType]] = [Binding("enter", "select_cursor", "ver la ruta")]
+
+
 class LiveRouteScreen(Screen):
     """Todos los autobuses de hoy en una ruta, también los que ya salieron, con su estado y retraso."""
+
+    HELP_SECTION = "Localizar autobús"
 
     HORIZONTAL_BREAKPOINTS: ClassVar[list[tuple[int, str]]] = [(0, "-narrow"), (100, "-wide")]
 
@@ -771,7 +740,7 @@ class LiveRouteScreen(Screen):
             with Vertical(id="message"):
                 yield Static(id="message-text")
             with Vertical(id="list"):
-                yield DataTable(id="table", cursor_type="row", zebra_stripes=True)
+                yield LiveTable(id="table", cursor_type="row", zebra_stripes=True)
                 with Horizontal(id="detail"):
                     yield Static(id="detail-text")
                     with ButtonColumn(id="detail-actions"):

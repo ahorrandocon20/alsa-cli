@@ -14,7 +14,7 @@ buses live: where they are and how late they run. No account, no API key.
   (Básica, Flexible, Superflexible) and open Alsa's checkout at the passenger details page.
 - **Buses for a route and date** (`alsa bus`): times, duration, transfers, service type (Comfort, Supra…),
   availability and price, cheapest first, as text or JSON.
-- **Live tracking** (`alsa track`, and "Localizar autobús" in the TUI): where today's buses on a route
+- **Live tracking** (`alsa track`, and "Localizar los de hoy" in the TUI): where today's buses on a route
   are, the next stop, an estimated delay and estimated times at each stop, from Alsa's "Localiza tu bus".
   Useful on the day of the trip: while you wait at the stop, to pick someone up, or on board.
 - **Station search** (`alsa stations`), with accents and case ignored.
@@ -170,23 +170,25 @@ come back without tracking, exactly as on alsa.es.
 `alsa` with no arguments, in a terminal, opens the TUI.
 
 1. Type the origin and destination and pick the stop (↑ ↓ and Enter; "todas" groups every stop in the
-   city). `ctrl+x` swaps them. "Localizar autobús" (`ctrl+l`) skips the rest: it lists every bus of the
-   day on that route, including the ones that already left (Alsa's search no longer shows them), with
-   where each one is, its estimated delay and arrival, refreshed every minute. Enter opens the selected
-   leg. Refreshes keep following that leg even after a transfer. If it disappears from the listing,
-   the detail says so and checks for it again on the next refresh.
+   city). `ctrl+x` swaps them. "Localizar los de hoy" (`ctrl+l`) skips the rest: it lists every bus of
+   today on that route (if another day is picked, it says so), including the ones that already left
+   (Alsa's search no longer shows them), with where each one is, its estimated delay and arrival,
+   refreshed every minute. Enter opens the selected leg: the road with the bus, its delay and your
+   stops. `v` switches to a pixel-art map of Spain with each autonomous community in its colour, the
+   bus, your trip (blue behind, yellow ahead), its stops and the rest of the bus's route; `z` zooms
+   between your trip and the whole country and `v` goes back. The legend shows the marks visible at that
+   zoom. Beside it, `↑` and `↓` scroll through the remaining stops up to your destination, with names and
+   estimated times (≈). If the position is uncertain, the panel shows scheduled times. If a refresh
+   fails, the detail keeps the last reading, shows its consultation time and pauses the bus's blinking
+   halo. `m` opens the position on OpenStreetMap. Refreshes keep following that leg even after a
+   transfer. If it disappears from the listing, the detail says so and checks for it again on the next
+   refresh.
 2. Pick the day (Hoy, Mañana or the calendar), the time window and the travellers (1 to 20, like alsa.es).
 3. In the results: `o` sorts by time, price or duration; `a` / `s` move to the previous / next day; `t`
    turns the time filter off and on (if you set a time); `p` hides sold-out buses, if any (they're greyed
-   out and can't be bought); `l` shows where today's bus is (the detail says when it's on the road): the
-   road with the bus, its delay and your stops, refreshed every minute. `v` switches to a pixel-art map
-   of Spain with each autonomous community in its colour, the bus, your trip (blue behind, yellow
-   ahead), its stops and the rest of the bus's route; `z` zooms between your trip and the whole country
-   and `v` goes back. The legend shows the marks visible at that zoom. Below it, `↑` and `↓` scroll through
-   the remaining stops up to your destination, with names and estimated times (≈). If the position is
-   uncertain, the panel shows scheduled times. If a refresh fails, the map keeps the last reading,
-   shows its consultation time and pauses the bus’s blinking halo. `m` opens the position on OpenStreetMap.
-   Anywhere, `?` shows the help, ← → move between the buttons of a row or dialog, and `ctrl+q` quits.
+   out and can't be bought); `r` searches again.
+   Anywhere, `?` shows the keys of the current screen, ← → move between the buttons of a row or dialog,
+   and `ctrl+q` quits.
 4. Enter on a bus shows its real fares on alsa.es (Básica, Flexible, Superflexible) with their price.
 5. When you pick a fare, the TUI opens Chrome with its own profile (`~/.cache/alsa-cli/chrome`), runs the
    search, picks that bus and that fare and leaves the page at the passenger details step: you fill them

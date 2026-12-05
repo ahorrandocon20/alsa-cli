@@ -1,9 +1,6 @@
 """Mapa de píxeles de España con el autobús, su ruta y sus paradas, para la vista «mapa» del seguimiento.
 
-El mapa sale de `map_es.json` (Natural Earth, dominio público; se regenera con
-`scripts/build_map.py`) y se dibuja al tamaño que haya: cuanto más grande la ventana, más
-píxeles. Cada comunidad lleva su color, apagado para que la ruta y el autobús sean lo más
-vivo; las fronteras entre comunidades van en negro y las de provincia, más suaves.
+Sale de `map_es.json` (Natural Earth, dominio público; lo genera `scripts/build_map.py`) y se dibuja al tamaño que haya.
 """
 
 from __future__ import annotations
@@ -151,10 +148,9 @@ def _fill(width: int, height: int, area: Area) -> list[list[int]]:
     for index, (_, _, ring) in enumerate(_polygons()):
         pts = [area.to_px(lat, lon, width, height) for lon, lat in ring]
         ys = [p[1] for p in pts]
-        if max(ys) < 0 or min(ys) > height:
-            xs = [p[0] for p in pts]
-            if max(xs) < 0 or min(xs) > width:
-                continue
+        xs = [p[0] for p in pts]
+        if max(ys) < 0 or min(ys) > height or max(xs) < 0 or min(xs) > width:
+            continue
         edges = list(zip(pts, pts[1:] + pts[:1], strict=True))
         for py in range(max(0, int(min(ys))), min(height, int(max(ys)) + 1)):
             yc = py + 0.5
@@ -173,10 +169,7 @@ def _mix(color: str, factor: float) -> str:
 
 @lru_cache(maxsize=8)
 def _base(width: int, height: int, area: Area) -> tuple[tuple[str, ...], ...]:
-    """Colores del mapa sin la ruta: mar, costa, comunidades, provincias y fronteras.
-
-    Se guarda en caché: el parpadeo del autobús repinta sin volver a rellenar el mapa.
-    """
+    """Colores del mapa sin la ruta; en caché para que el parpadeo del autobús no lo rellene otra vez."""
     grid = _fill(width, height, area)
     polygons = _polygons()
     colors = [[SEA] * width for _ in range(height)]
@@ -242,7 +235,7 @@ def render_pixels(colors: list[list[str]]) -> Text:
 
 def map_pixels(width: int, height: int, tracking: BusTracking | None = None, zoom: bool = True, blink: bool = False) -> list[list[str]]:
     """Color de cada píxel del mapa, con la ruta, las paradas y el autobús encima."""
-    width, height = max(width, 12), max(height - height % 2, 8)
+    width, height = max(width, 1), max(height - height % 2, 2)
     area = area_of(tracking, zoom, width, height)
     colors = [list(row) for row in _base(width, height, area)]
 

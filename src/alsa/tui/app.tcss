@@ -434,34 +434,13 @@ ModalScreen {
 }
 
 #help-box {
-    width: 104;
+    width: 66;
 }
 
-#help-cols {
+#help-keys {
     height: auto;
+    padding-left: 2;
     margin-bottom: 1;
-}
-
-.help-col {
-    width: 1fr;
-    height: auto;
-}
-
-HelpScreen.-narrow #help-box {
-    width: 56;
-}
-
-HelpScreen.-narrow #help-cols {
-    layout: vertical;
-}
-
-HelpScreen.-narrow .help-col {
-    width: 100%;
-    margin-bottom: 1;
-}
-
-HelpScreen.-narrow .help-col:last-child {
-    margin-bottom: 0;
 }
 
 HelpScreen.-short #help-note {
@@ -473,7 +452,7 @@ HelpScreen.-short .dialog {
 }
 
 HelpScreen.-short .dialog-title,
-HelpScreen.-short #help-cols {
+HelpScreen.-short #help-keys {
     margin-bottom: 0;
 }
 
