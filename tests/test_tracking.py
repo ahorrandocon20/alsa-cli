@@ -1131,7 +1131,7 @@ async def test_localizar_con_otro_dia_avisa_que_son_los_de_hoy(live_app):
         form = app.screen
         assert str(form.query_one("#locate").label) == "Localizar los de hoy"
         await pilot.press("right", "enter", "ctrl+l")  # Mañana
-        await _wait(pilot, lambda: isinstance(app.screen, LiveRouteScreen))
+        await _wait(pilot, lambda: isinstance(app.screen, LiveRouteScreen) and app.screen.phase == "list")
         assert any("Solo se pueden localizar los autobuses de hoy" in n.message for n in app._notifications)
 
 
@@ -1143,7 +1143,7 @@ async def test_localizar_hoy_no_avisa(live_app):
     async with app.run_test(size=(110, 40)) as pilot:
         await _wait(pilot, lambda: app.stations is not None)
         await pilot.press(*"mad", "enter", *"ovi", "enter", "ctrl+l")
-        await _wait(pilot, lambda: isinstance(app.screen, LiveRouteScreen))
+        await _wait(pilot, lambda: isinstance(app.screen, LiveRouteScreen) and app.screen.phase == "list")
         assert not list(app._notifications)
 
 
