@@ -4,6 +4,8 @@ Search Alsa bus timetables and fares from the terminal: an interactive TUI that 
 checkout, a CLI with JSON output for scripts and AI agents, and an MCP server. It also follows today's
 buses live: where they are and how late they run. No account, no API key.
 
+https://github.com/user-attachments/assets/5329587c-1890-4cac-b701-95585035c928
+
 > **Unofficial.** Not affiliated with, endorsed by or supported by Alsa. The CLI talks directly to
 > alsa.es's web API, anonymously, the same way the website does before anyone signs in. That API is
 > undocumented and can change without notice. Alsa is a trademark of its owner.
