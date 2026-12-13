@@ -181,11 +181,11 @@ _SELECT_JS = """
   };
   const list = await get("GetJourneyListResource&journeyDirection=I");
   const journey = (list.journeys || []).find(
-    (j) => j.departureDate === %(departure)d && String(j.originId) === "%(origin)s");
+    (j) => j.departureDate === %(departure)d && String(j.originId) === %(origin)s);
   if (!journey) return {error: "journey_not_found"};
   const fares = await get("GetPackageFaresResource&journeyIndex=" + journey.index + "&journeyDirection=I");
   const packages = (fares.packageFareList || []).filter((p) => p.enabled);
-  const wanted = "%(package)s";
+  const wanted = %(package)s;
   const chosen = packages.find((p) => p.farePackageId === wanted)
     || packages.slice().sort((a, b) => a.totalPassengerPackagePrice - b.totalPassengerPackagePrice)[0];
   const pkg = chosen ? chosen.farePackageId : "";
@@ -223,8 +223,8 @@ def open_checkout(selection: Selection, on_step: Callable[[int], None] | None = 
         script = _SELECT_JS % {
             "portlet": PORTLET_ID,
             "departure": selection.departure_ms,
-            "origin": selection.origin_stop_id,
-            "package": selection.package_id or "",
+            "origin": json.dumps(selection.origin_stop_id),
+            "package": json.dumps(selection.package_id or ""),
         }
         result = tab.evaluate(script)
         if not isinstance(result, dict) or "error" in result:

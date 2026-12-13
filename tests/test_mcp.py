@@ -6,7 +6,7 @@ from datetime import timedelta
 import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
-from test_cli import DAY, JOURNEY, RETRIES, TODAY
+from test_cli import DAY, JOURNEY, RETRIES, STATIONS, TODAY
 from typer.testing import CliRunner
 
 from alsa import cli, mcp
@@ -22,7 +22,7 @@ def fake_search(monkeypatch):
         calls.append(args)
         return [JOURNEY], RETRIES, "https://alsa.test/shop"
 
-    station_id = {"Madrid": "90155", "Oviedo": "90186"}.__getitem__
+    station_id = STATIONS.__getitem__
     for module, search_name in ((cli, "search_bus"), (mcp, "_search_bus_core")):
         monkeypatch.setattr(module, "get_station_id", station_id)
         monkeypatch.setattr(module, search_name, search)
@@ -65,3 +65,23 @@ async def test_mcp_error_de_alsa_es_error_de_herramienta(fake_search, monkeypatc
     monkeypatch.setattr(mcp, "get_station_id", unknown)
     with pytest.raises(ToolError, match="Atlantis"):
         await _call({**ARGS, "origin": "Atlantis"})
+
+
+async def test_mcp_busca_paradas_igual_que_el_cli(monkeypatch):
+    found = [{"id": "90186", "name": "Oviedo / Uviéu (Todas las paradas)", "province": "Asturias", "simplified_name": "", "icon": ""}]
+    monkeypatch.setattr(cli, "get_stations", lambda query: found)
+    monkeypatch.setattr(mcp, "get_stations", lambda query: found)
+
+    async with Client(mcp.mcp) as client:
+        result = await client.call_tool("search_stations", {"query": "oviedo"})
+    cli_result = CliRunner().invoke(cli.app, ["stations", "oviedo"])
+
+    assert result.structured_content == json.loads(cli_result.stdout)
+
+
+async def test_mcp_todas_las_herramientas_son_de_solo_lectura():
+    async with Client(mcp.mcp) as client:
+        tools = await client.list_tools()
+
+    assert {t.name for t in tools} == {"search_bus", "track_bus", "search_stations"}
+    assert all(t.annotations and t.annotations.read_only_hint for t in tools)

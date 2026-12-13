@@ -6,6 +6,7 @@ from itertools import pairwise
 from zoneinfo import ZoneInfo
 
 import pytest
+from test_cli import STATIONS as STATIONS_BY_NAME
 from typer.testing import CliRunner
 
 from alsa import cli, tracking
@@ -273,7 +274,7 @@ def fake_track(monkeypatch):
 
     for module in (cli, mcp):
         monkeypatch.setattr(module, "track_route", track)
-        monkeypatch.setattr(module, "get_station_id", {"Madrid": "90155", "Oviedo": "90186"}.__getitem__)
+        monkeypatch.setattr(module, "get_station_id", STATIONS_BY_NAME.__getitem__)
     return calls
 
 
@@ -287,6 +288,8 @@ def test_track_json_trae_estado_retraso_y_paradas(fake_track):
     assert result.exit_code == 0
     payload = json.loads(result.stdout)
     assert fake_track == [("90155", "90186", None)]
+    assert payload["origin_station"] == STATIONS_BY_NAME["Madrid"]
+    assert payload["destination_station"] == STATIONS_BY_NAME["Oviedo"]
     assert payload["count"] == 2
     assert [b["status"] for b in payload["buses"]] == ["on_the_way", "no_tracking"]
     assert payload["buses"][0]["delay_minutes"] == 16
