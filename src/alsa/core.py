@@ -48,6 +48,18 @@ RETRY_Pauses = (1.0, 2.0)  # segundos antes del segundo y tercer intento
 RETRY_STATUSES = (500, 502, 503, 504)
 MAX_ADULTS = 20  # MAX_PASSENGERS_AMOUNT del buscador de alsa.es
 IMPERVA_BLOCK_MARK = "Incapsula incident ID"  # texto de la página de bloqueo, no de las páginas normales
+MIN_REQUEST_GAP = 1.0  # segundos entre peticiones a alsa.es, como renfe-cli
+
+_last_request = 0.0
+
+
+def _throttle() -> None:
+    """Espera lo que falte para que pase MIN_REQUEST_GAP desde la última petición del proceso."""
+    global _last_request
+    wait = _last_request + MIN_REQUEST_GAP - time.monotonic()
+    if wait > 0:
+        time.sleep(wait)
+    _last_request = time.monotonic()
 
 
 def _request_with_retries(
@@ -68,6 +80,7 @@ def _request_with_retries(
     max_tries = len(RETRY_Pauses) + 1
 
     for attempt in range(1, max_tries + 1):
+        _throttle()
         try:
             if method == "GET":
                 resp = session.get(url, timeout=REQUEST_TIMEOUT, **kwargs)
@@ -248,7 +261,9 @@ def results_url(origin_id: str, destination_id: str, date: str, adults: int) -> 
 
 def _parse_journeys(data: dict) -> list[Journey]:
     """Convierte el JSON crudo de Alsa en una lista de Journey."""
-    raw = data.get("journeys") or []
+    raw = data.get("journeys") if isinstance(data, dict) else None
+    if not isinstance(raw, list):
+        raise AlsaParseError("la respuesta de alsa.es no trae la lista de viajes")
     journeys: list[Journey] = []
 
     for rj in raw:
@@ -322,6 +337,7 @@ def _fetch_station_list() -> list[dict]:
     """
     session = curl_requests.Session()
     session.impersonate = "chrome"
+    _throttle()
     try:
         resp = session.post(STATIONS_URL, data={"origen": ""}, timeout=REQUEST_TIMEOUT)
     except Timeout as e:
@@ -377,8 +393,8 @@ def get_all_stations() -> list[dict]:
     ]
 
 
-def get_station_id(name: str) -> str:
-    """Encuentra el ID de una estación de Alsa por su nombre.
+def get_station_id(name: str) -> dict[str, str]:
+    """Encuentra la estación de Alsa que encaja con un nombre; devuelve su id y su nombre.
 
     Descarga la lista completa (una petición) y filtra localmente.
     Prioriza match exacto, luego agrupación de ciudad, luego startsWith.
@@ -390,23 +406,23 @@ def get_station_id(name: str) -> str:
     # 1: match exacto (ignorando acentos y mayúsculas)
     for st in all_stations:
         if _norm(st.get("name", "")) == name_norm:
-            return st["id"]
+            return {"id": str(st["id"]), "name": st["name"]}
 
     # 2: agrupación "(Todas las paradas)" que contenga el nombre
     for st in all_stations:
         st_name = _norm(st.get("name", ""))
         if "todas las paradas" in st_name and name_norm in st_name:
-            return st["id"]
+            return {"id": str(st["id"]), "name": st["name"]}
 
     # 3: el nombre EMPIEZA por la búsqueda
     for st in all_stations:
         if _norm(st.get("name", "")).startswith(name_norm):
-            return st["id"]
+            return {"id": str(st["id"]), "name": st["name"]}
 
     # 4: el nombre CONTIENE la búsqueda
     for st in all_stations:
         if name_norm in _norm(st.get("name", "")):
-            return st["id"]
+            return {"id": str(st["id"]), "name": st["name"]}
 
     raise AlsaStationError(
         f"No se encontró ninguna estación que encaje con {name!r}. "

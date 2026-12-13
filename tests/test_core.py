@@ -126,8 +126,13 @@ def test_parse_journey_sin_fares_no_revierta():
 
 
 def test_parse_vacio_devuelve_lista_vacia():
-    assert _parse_journeys({}) == []
     assert _parse_journeys({"journeys": []}) == []
+
+
+@pytest.mark.parametrize("data", [{}, {"journeys": None}, {"journeys": "x"}, []])
+def test_parse_sin_lista_de_viajes_es_error_de_lectura(data):
+    with pytest.raises(AlsaParseError, match="lista de viajes"):
+        _parse_journeys(data)
 
 
 def test_parse_marca_agotados_con_canbesold_f():
@@ -309,22 +314,22 @@ def _stations(*names: str) -> str:
 
 def test_station_id_prefiere_el_nombre_exacto(fake_alsa):
     fake_alsa(GetOriginsResourceCommand=_stations("Madridejos", "Madrid (Todas las paradas)", "Madrid"))
-    assert get_station_id("madrid") == "3"
+    assert get_station_id("madrid") == {"id": "3", "name": "Madrid"}
 
 
 def test_station_id_prefiere_el_grupo_de_la_ciudad_a_un_prefijo(fake_alsa):
     fake_alsa(GetOriginsResourceCommand=_stations("Oviedo Centro", "Oviedo / Uviéu (Todas las paradas)"))
-    assert get_station_id("oviedo") == "2"
+    assert get_station_id("oviedo") == {"id": "2", "name": "Oviedo / Uviéu (Todas las paradas)"}
 
 
 def test_station_id_prefiere_el_prefijo_a_contener(fake_alsa):
     fake_alsa(GetOriginsResourceCommand=_stations("Aeropuerto Gijón", "Gijón Puerto"))
-    assert get_station_id("gij") == "2"
+    assert get_station_id("gij") == {"id": "2", "name": "Gijón Puerto"}
 
 
 def test_station_id_ignora_acentos_y_mayusculas(fake_alsa):
     fake_alsa(GetOriginsResourceCommand=_stations("Plasencia", "Cáceres"))
-    assert get_station_id("CACERES") == "2"
+    assert get_station_id("CACERES") == {"id": "2", "name": "Cáceres"}
 
 
 def test_station_id_desconocida_es_error(fake_alsa):
@@ -415,3 +420,25 @@ def test_get_packages_bus_que_ya_no_esta_devuelve_vacio(fake_alsa):
     departure = datetime(2026, 12, 21, 23, 59, tzinfo=TZ)
 
     assert get_packages("90155", "90186", "21/12/2026", 1, departure, "5555") == []
+
+
+def test_throttle_espera_un_segundo_entre_peticiones(monkeypatch):
+    clock = [100.0]
+    waits: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        waits.append(round(seconds, 2))
+        clock[0] += seconds
+
+    monkeypatch.setattr(core, "MIN_REQUEST_GAP", 1.0)
+    monkeypatch.setattr(core, "_last_request", 0.0)
+    monkeypatch.setattr(core.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(core.time, "sleep", sleep)
+
+    core._throttle()
+    clock[0] += 0.25
+    core._throttle()
+    clock[0] += 3
+    core._throttle()
+
+    assert waits == [0.75]

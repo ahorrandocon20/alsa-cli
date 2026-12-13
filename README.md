@@ -59,11 +59,13 @@ alsa-mcp                                             # start the MCP server (std
 | `alsa bus FROM TO -d DD/MM/YYYY` | Buses on that date, cheapest first. `--adults N` (1 to 20, default 1), `--format text\|json` (default `text`) |
 | `alsa track FROM TO` | Today's buses on that route and, for the ones on the road, where they are and their estimated delay. `--time HH:MM` (`-t`) follows one bus and lists its stops, `--watch` (`-w`) stays open and refreshes every minute until ctrl+c, `--format text\|json` (default `text`) |
 | `alsa stations QUERY` | Up to 20 stations whose name contains the query, as JSON |
-| `alsa-mcp` | MCP server with two tools: `search_bus` (same JSON as `alsa bus --format json`) and `track_bus` (same JSON as `alsa track --format json`) |
+| `alsa-mcp` | MCP server with three read-only tools: `search_bus` (same JSON as `alsa bus --format json`), `track_bus` (same JSON as `alsa track --format json`) and `search_stations` (same JSON as `alsa stations`) |
 
 `FROM` and `TO` take a name or a numeric ID. A name resolves, in this order, to an exact match, a city
 group ("Madrid (Todas las paradas)"), a station starting with it, or one containing it. A numeric ID is
-used as is: a station ID from `alsa stations` or a stop ID from a search result (`origin_id`).
+used as is: a station ID from `alsa stations` or a stop ID from a search result (`origin_id`). The JSON
+output of `bus` and `track` says which station was used in `origin_station` and `destination_station`;
+`name` is `null` when an ID was given.
 
 ## Output
 
@@ -74,6 +76,14 @@ left out here:
 {
   "origin": "Madrid",
   "destination": "Oviedo",
+  "origin_station": {
+    "id": "90155",
+    "name": "Madrid (Todas las paradas)"
+  },
+  "destination_station": {
+    "id": "90186",
+    "name": "Oviedo / Uviéu (Todas las paradas)"
+  },
   "date": "21/12/2026",
   "adults": 1,
   "count": 36,
@@ -224,15 +234,18 @@ For Codex, in `~/.codex/config.toml`:
 command = "alsa-mcp"
 ```
 
-It has two tools:
+It has three tools, all marked read-only (`readOnlyHint`):
 
 - `search_bus(origin, destination, date, adults=1)`, with the date as `DD/MM/YYYY`. It returns the same
   JSON as `alsa bus --format json`.
 - `track_bus(origin, destination, departure_time=None)`, with the time as `HH:MM`. It returns the same
   JSON as `alsa track --format json`.
+- `search_stations(query)`. It returns the same JSON as `alsa stations`; its IDs pick a station for
+  `origin` and `destination` when a name matches more than one.
 
 An unknown station, a badly written or past date, a badly written time or one with no bus, a number of
-adults outside 1 to 20, a block or a timeout comes back as a tool error, never as an empty list.
+adults outside 1 to 20, a block, a timeout or a reply from alsa.es without its journey list comes back as
+a tool error, never as an empty list.
 
 ## How it works
 
@@ -260,6 +273,9 @@ Live tracking uses the "Localiza tu bus" page (`/a-bordo/localiza-tu-bus`) the s
 Each request is tried up to 3 times, 1 s and then 2 s apart, but only after a 500, 502, 503 or 504 or a
 dropped connection. A 403 or 429, Imperva's block page or a timeout (60 s per request) stops at once with
 an error. Station lookups are a single request and aren't retried.
+
+Requests to alsa.es are at least 1 s apart within a process, so an agent calling in a loop can't flood
+the site.
 
 ## Prices
 

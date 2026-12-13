@@ -82,9 +82,9 @@ def bus(
         _fail(f"formato desconocido {output_format!r}: usa text o json")
 
     try:
-        origin_id = origin if origin.isdigit() else get_station_id(origin)
-        destination_id = destination if destination.isdigit() else get_station_id(destination)
-        journeys, retries, shop_url = search_bus(origin_id, destination_id, date, adults)
+        origin_station = {"id": origin, "name": None} if origin.isdigit() else get_station_id(origin)
+        destination_station = {"id": destination, "name": None} if destination.isdigit() else get_station_id(destination)
+        journeys, retries, shop_url = search_bus(origin_station["id"], destination_station["id"], date, adults)
     except AlsaError as e:
         _fail(str(e))
 
@@ -92,6 +92,8 @@ def bus(
         payload = {
             "origin": origin,
             "destination": destination,
+            "origin_station": origin_station,
+            "destination_station": destination_station,
             "date": date,
             "adults": adults,
             "count": len(journeys),
@@ -156,9 +158,9 @@ def track(
 
     now = datetime.now(MADRID_TZ)
     try:
-        origin_id = origin if origin.isdigit() else get_station_id(origin)
-        destination_id = destination if destination.isdigit() else get_station_id(destination)
-        trackings, retries = track_route(origin_id, destination_id, departure, now=now)
+        origin_station = {"id": origin, "name": None} if origin.isdigit() else get_station_id(origin)
+        destination_station = {"id": destination, "name": None} if destination.isdigit() else get_station_id(destination)
+        trackings, retries = track_route(origin_station["id"], destination_station["id"], departure, now=now)
     except AlsaError as e:
         _fail(str(e))
 
@@ -166,7 +168,7 @@ def track(
         _fail(error)
 
     if output_format == "json":
-        payload = tracking_payload(origin, destination, now, trackings, retries)
+        payload = tracking_payload(origin, destination, origin_station, destination_station, now, trackings, retries)
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return
 
@@ -177,7 +179,7 @@ def track(
 
     def fetch() -> tuple[datetime, list[BusTracking]]:
         at = datetime.now(MADRID_TZ)
-        return at, track_route(origin_id, destination_id, departure, now=at)[0]
+        return at, track_route(origin_station["id"], destination_station["id"], departure, now=at)[0]
 
     _watch(lambda at, found: _tracking_view(origin, destination, at, found, detailed), fetch, now, trackings)
 
@@ -227,11 +229,21 @@ def _missing_departure(departure: str | None, trackings: list[BusTracking], orig
     return f"hoy no hay ningún autobús a las {departure} entre {origin} y {destination}: {listed}"
 
 
-def tracking_payload(origin: str, destination: str, now: datetime, trackings: list[BusTracking], retries: list[dict]) -> dict:
+def tracking_payload(
+    origin: str,
+    destination: str,
+    origin_station: dict,
+    destination_station: dict,
+    now: datetime,
+    trackings: list[BusTracking],
+    retries: list[dict],
+) -> dict:
     """JSON de `alsa track --format json`, el mismo que devuelve la herramienta MCP `track_bus`."""
     return {
         "origin": origin,
         "destination": destination,
+        "origin_station": origin_station,
+        "destination_station": destination_station,
         "date": now.strftime("%d/%m/%Y"),
         "checked_at": now.isoformat(timespec="seconds"),
         "count": len(trackings),

@@ -29,15 +29,19 @@ JOURNEY = Journey(
 TODAY = datetime.now(MADRID_TZ).date()
 DAY = (TODAY + timedelta(days=30)).strftime("%d/%m/%Y")
 RETRIES = [{"request": "home", "tries": 2, "errors": ["server error (503)"]}]
+STATIONS = {
+    "Madrid": {"id": "90155", "name": "Madrid (Todas las paradas)"},
+    "Oviedo": {"id": "90186", "name": "Oviedo / Uviéu (Todas las paradas)"},
+}
 
 
 @pytest.fixture
 def fake_search(monkeypatch):
     calls: dict[str, list] = {"station": [], "search": []}
 
-    def station_id(name: str) -> str:
+    def station_id(name: str) -> dict:
         calls["station"].append(name)
-        return {"Madrid": "90155", "Oviedo": "90186"}[name]
+        return STATIONS[name]
 
     def search(*args):
         calls["search"].append(args)
@@ -64,6 +68,8 @@ def test_bus_json_tiene_buses_enlace_y_reintentos(fake_search):
         DAY,
         2,
     )
+    assert payload["origin_station"] == STATIONS["Madrid"]
+    assert payload["destination_station"] == STATIONS["Oviedo"]
     assert payload["count"] == 1
     assert payload["buses"][0]["cheapest_price_eur"] == 42.15
     assert payload["buses"][0]["departure"] == "2026-12-21T00:30:00+01:00"
@@ -77,6 +83,7 @@ def test_bus_con_id_numerico_no_busca_la_estacion(fake_search):
     assert result.exit_code == 0
     assert fake_search["station"] == ["Oviedo"]
     assert fake_search["search"][0][:2] == ("5555", "90186")
+    assert json.loads(result.stdout)["origin_station"] == {"id": "5555", "name": None}
 
 
 def test_bus_texto_por_defecto(fake_search):
