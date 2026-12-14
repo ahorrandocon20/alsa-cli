@@ -287,11 +287,19 @@ def test_search_bus_manda_el_p_auth_de_la_home(fake_alsa):
 
 
 def test_search_bus_sin_resultados_devuelve_lista_vacia(fake_alsa):
-    fake_alsa(SearchJourneysAction="ok 90155", GetJourneyListResource="  ")
+    fake_alsa(SearchJourneysAction="ok 90155", GetJourneyListResource=_list_json([]))
 
     journeys, _, _ = search_bus("90155", "90186", "21/12/2026", 1)
 
     assert journeys == []
+
+
+def test_search_bus_lista_de_viajes_en_blanco_es_error_de_lectura(fake_alsa):
+    # Sin buses, alsa.es manda {"journeys": []}; una respuesta en blanco no es eso.
+    fake_alsa(SearchJourneysAction="ok 90155", GetJourneyListResource="  ")
+
+    with pytest.raises(AlsaParseError, match="GetJourneyListResource"):
+        search_bus("90155", "90186", "21/12/2026", 1)
 
 
 def test_search_bus_sin_p_auth_es_error_de_lectura(fake_alsa):
