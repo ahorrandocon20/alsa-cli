@@ -168,9 +168,6 @@ def search_bus(
 
     list_resp = _request_with_retries(session, "GET", list_url, "journey list", retries)
 
-    if not list_resp.text.strip():
-        return [], retries, results_url(origin_station_id, destination_station_id, travel_date, adults)
-
     try:
         data = json.loads(list_resp.text)
     except json.JSONDecodeError as e:
